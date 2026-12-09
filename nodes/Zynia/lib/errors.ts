@@ -110,6 +110,18 @@ export function describeFailure(status: number, body: unknown, headers: Obj = {}
 		};
 	}
 
+	if (key === 'meta_rate_limited') {
+		const wait = text(headers['retry-after']);
+		const parts = [
+			gatewayMessage,
+			`${wait ? `Try again in ${wait} seconds` : 'Try again later'}, but Retry On Fail will not outlast it, because Meta's block lasts up to an hour.`,
+		].filter(Boolean);
+		return {
+			message: "Meta's call limit for this WhatsApp Business Account is reached",
+			description: parts.join(' '),
+		};
+	}
+
 	const known = key ? KNOWN[key] : undefined;
 	if (known) {
 		const description = known.description ?? gatewayMessage;
