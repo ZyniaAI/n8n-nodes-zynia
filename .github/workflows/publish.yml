@@ -1,0 +1,40 @@
+# Publishes @zyniatech/n8n-nodes-zynia to npm with provenance on every version tag (0.1.0, 0.2.0…).
+# n8n requires community nodes to be published by GitHub Actions with provenance (since 2026-05-01).
+# Auth: npm Trusted Publishing (OIDC) for this repo and this workflow; NPM_TOKEN only as a fallback.
+name: Publish
+
+on:
+  push:
+    tags:
+      - '*.*.*'
+
+jobs:
+  publish:
+    name: Publish to npm
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          # Node 24 ships npm >= 11.5.1, which npm Trusted Publishing needs.
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org/'
+      # No cache and no install scripts: this job holds the publish credentials.
+      - run: npm ci --ignore-scripts
+      - run: npm test
+      - name: Tag matches package.json and is on main
+        run: |
+          test "$GITHUB_REF_NAME" = "$(node -p "require('./package.json').version")"
+          git fetch origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+      - name: Release
+        run: |
+          [ -n "$NPM_TOKEN" ] && npm config set //registry.npmjs.org/:_authToken "$NPM_TOKEN"
+          npm run release
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
