@@ -1,4 +1,3 @@
-import { createHash } from 'crypto';
 import type { IDataObject, IExecuteFunctions, ILoadOptionsFunctions } from 'n8n-workflow';
 import type { TemplateDefinition } from './lib/template-message';
 import { zyniaRequest, type ZyniaResponse } from './transport';
@@ -92,20 +91,20 @@ export function clearTemplateCache(): void {
 }
 
 /**
- * The cache key. It starts with a hash of the gateway and the API key, so another credential
- * cannot read a cached template by naming the same WABA.
+ * The cache key. It starts with the id of the node's n8n credential and the gateway, so another
+ * credential cannot read a cached template by naming the same WABA; no key material is kept.
+ * Without a saved credential there is no key, and nothing is cached.
  */
 async function templateCacheKey(
 	this: Context,
 	wabaId: string,
 	name: string,
 	language: string,
-): Promise<string> {
-	const credentials = await this.getCredentials('zyniaApi');
-	const who = createHash('sha256')
-		.update(`${String(credentials.baseUrl ?? '')}|${String(credentials.apiKey ?? '')}`)
-		.digest('hex');
-	return `${who}|${wabaId}|${name}|${language}`;
+): Promise<string | undefined> {
+	const credentialId = this.getNode().credentials?.zyniaApi?.id;
+	if (!credentialId) return undefined;
+	const { baseUrl } = await this.getCredentials('zyniaApi');
+	return JSON.stringify([credentialId, String(baseUrl ?? ''), wabaId, name, language]);
 }
 
 /**
@@ -121,7 +120,7 @@ export async function findTemplate(
 	itemIndex?: number,
 ): Promise<TemplateDefinition | undefined> {
 	const key = await templateCacheKey.call(this, wabaId, name, language);
-	const cached = templateCache.get(key);
+	const cached = key === undefined ? undefined : templateCache.get(key);
 	if (cached && Date.now() - cached.at < TEMPLATE_CACHE_TTL_MS) return cached.template;
 
 	const list = await listTemplates.call(
@@ -134,6 +133,7 @@ export async function findTemplate(
 	const hit = list.find((t) => t.name === name && t.language === language);
 	if (!hit) return undefined;
 	const template = hit as unknown as TemplateDefinition;
+	if (key === undefined) return template;
 	if (templateCache.size >= TEMPLATE_CACHE_MAX) templateCache.clear();
 	templateCache.set(key, { at: Date.now(), template });
 	return template;

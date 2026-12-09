@@ -354,8 +354,9 @@ describe('Message › Send Template', () => {
 		const run = (
 			answers: Array<{ statusCode: number; body: unknown }>,
 			credentials?: Record<string, unknown>,
+			credentialId?: string | null,
 		) => {
-			const ctx = fakeContext({ params: params(), answers, credentials });
+			const ctx = fakeContext({ params: params(), answers, credentials, credentialId });
 			return node.execute.call(ctx as never).then(() => ctx);
 		};
 		const first = () => [
@@ -375,11 +376,16 @@ describe('Message › Send Template', () => {
 			expect(gets(await run(cached()))).toBe(0);
 		});
 
-		it('keeps the cache apart per API key', async () => {
+		it('keeps the cache apart per n8n credential', async () => {
 			expect(gets(await run(first()))).toBe(1);
 			const other = { apiKey: 'zgw_other', baseUrl: 'https://gw.test/' };
-			expect(gets(await run(first(), other))).toBe(1);
+			expect(gets(await run(first(), other, 'cred-2'))).toBe(1);
 			expect(gets(await run(cached()))).toBe(0);
+		});
+
+		it('does not cache without a saved credential', async () => {
+			expect(gets(await run(first(), undefined, null))).toBe(1);
+			expect(gets(await run(first(), undefined, null))).toBe(1);
 		});
 
 		it('keeps the cache apart per gateway', async () => {

@@ -19,6 +19,8 @@ export interface FakeOptions {
 	workflowName?: string;
 	continueOnFail?: boolean;
 	credentials?: Record<string, unknown>;
+	/** The id of the node's saved credential (n8n's `node.credentials.zyniaApi.id`); null for none. */
+	credentialId?: string | null;
 	/** n8n's execution mode; hooks run in 'manual' while the user listens for a test event. */
 	mode?: 'manual' | 'trigger' | 'webhook' | 'internal';
 }
@@ -48,7 +50,10 @@ export function fakeContext(o: FakeOptions = {}) {
 	const ctx = {
 		calls,
 		staticData,
-		getNode: () => NODE,
+		getNode: () => {
+			const id = o.credentialId === undefined ? 'cred-1' : o.credentialId;
+			return id === null ? NODE : { ...NODE, credentials: { zyniaApi: { id, name: 'Zynia API' } } };
+		},
 		getWorkflow: () => ({ id: 'wf-1', name: o.workflowName ?? 'Leads', active: false }),
 		getCredentials: vi.fn(
 			async () => o.credentials ?? { apiKey: 'zgw_test', baseUrl: 'https://gw.test/' },
