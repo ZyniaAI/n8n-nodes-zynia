@@ -66,7 +66,10 @@ export async function listTemplates(
 			paging?: { next?: string; cursors?: { after?: string } };
 		}>;
 		out.push(...(res.body.data ?? []));
-		after = res.body.paging?.next ? res.body.paging.cursors?.after : undefined;
+		const next = res.body.paging?.next ? res.body.paging.cursors?.after : undefined;
+		// A cursor that does not move would make this loop forever.
+		if (next === after) break;
+		after = next;
 	} while (after && out.length < max);
 	return Number.isFinite(max) ? out.slice(0, max) : out;
 }
