@@ -1,0 +1,2798 @@
+{
+	"openapi": "3.1.0",
+	"info": {
+		"title": "Zynia WhatsApp Gateway API",
+		"version": "1",
+		"description": "The WhatsApp Cloud API of your connected numbers, through the gateway. Bodies follow Meta's format."
+	},
+	"servers": [
+		{
+			"url": "https://gateway.zynia.io/v1"
+		}
+	],
+	"externalDocs": {
+		"url": "https://developers.facebook.com/documentation/business-messaging/whatsapp/support/error-codes",
+		"description": "Meta's reference"
+	},
+	"components": {
+		"securitySchemes": {
+			"bearerAuth": {
+				"type": "http",
+				"scheme": "bearer",
+				"description": "An API key from the portal (Developer → API keys): `Authorization: Bearer zgw_live_…`. A \"webhooks only\" key (for n8n, Make and Zapier) reaches only `/webhooks*`; anywhere else it gets 403 `insufficient_scope`."
+			}
+		},
+		"schemas": {
+			"PhoneNumber": {
+				"type": "object",
+				"properties": {
+					"phone_number_id": {
+						"type": "string"
+					},
+					"waba_id": {
+						"type": "string"
+					},
+					"display_phone_number": {
+						"type": ["string", "null"]
+					},
+					"verified_name": {
+						"type": ["string", "null"]
+					},
+					"quality_rating": {
+						"type": ["string", "null"]
+					},
+					"status": {
+						"type": ["string", "null"],
+						"description": "Meta's status of the number."
+					},
+					"onboarding_state": {
+						"type": "string",
+						"enum": ["token_exchanged", "subscribed", "registered", "active", "failed"]
+					}
+				},
+				"required": [
+					"phone_number_id",
+					"waba_id",
+					"display_phone_number",
+					"verified_name",
+					"quality_rating",
+					"status",
+					"onboarding_state"
+				]
+			},
+			"Unauthorized": {
+				"type": "object",
+				"properties": {
+					"error": {
+						"type": "string",
+						"enum": ["unauthorized"]
+					}
+				},
+				"required": ["error"],
+				"description": "Missing, revoked or expired API key."
+			},
+			"MetaObject": {
+				"type": "object",
+				"properties": {},
+				"additionalProperties": {},
+				"description": "Meta's JSON, passed through unchanged; see the operation's Meta reference."
+			},
+			"GatewayError": {
+				"type": "object",
+				"properties": {
+					"error": {
+						"type": "object",
+						"properties": {
+							"type": {
+								"type": "string",
+								"enum": ["GatewayError"]
+							},
+							"code": {
+								"type": "string",
+								"enum": [
+									"unauthorized",
+									"invalid_request",
+									"phone_number_not_found",
+									"phone_number_not_ready",
+									"phone_number_suspended",
+									"phone_number_offboarded",
+									"waba_not_found",
+									"media_not_found",
+									"payload_too_large",
+									"idempotency_conflict",
+									"rate_limited",
+									"meta_rate_limited",
+									"insufficient_scope",
+									"webhook_not_found",
+									"subscription_limit",
+									"unknown_event_type",
+									"api_key_rotated",
+									"contact_not_found",
+									"consent_required",
+									"window_closed",
+									"already_confirmed",
+									"opt_in_already_requested",
+									"bot_active",
+									"meta_rejected"
+								]
+							},
+							"message": {
+								"type": "string"
+							},
+							"reason": {
+								"type": "string",
+								"enum": ["opted_out", "no_opt_in", "opt_in_not_confirmed"],
+								"description": "With `consent_required`: why the recipient may not receive this template."
+							},
+							"detail": {
+								"type": "string",
+								"enum": ["template_unknown"],
+								"description": "With `consent_required`: the template is not in the catalog and was judged as marketing."
+							}
+						},
+						"required": ["type", "code", "message"]
+					}
+				},
+				"required": ["error"],
+				"description": "An error raised by the gateway itself (also sets `X-Zynia-Error: true`)."
+			},
+			"Waba": {
+				"type": "object",
+				"properties": {
+					"waba_id": {
+						"type": "string"
+					},
+					"business_id": {
+						"type": ["string", "null"]
+					},
+					"status": {
+						"type": "string",
+						"enum": ["active", "disconnected"]
+					},
+					"connected_at": {
+						"type": "string",
+						"format": "date-time"
+					}
+				},
+				"required": ["waba_id", "business_id", "status", "connected_at"]
+			},
+			"CreatedWebhookSubscription": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string",
+						"example": "3f9b6f0e-6a4c-4a57-9a1e-0c1d2e3f4a5b"
+					},
+					"url": {
+						"type": "string",
+						"example": "https://hooks.zapier.com/hooks/standard/123/abc/"
+					},
+					"events": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/WebhookEventType"
+						}
+					},
+					"description": {
+						"type": ["string", "null"]
+					},
+					"created_at": {
+						"type": "string",
+						"example": "2026-11-27T12:00:00.000Z"
+					},
+					"secret": {
+						"type": "string",
+						"description": "The signing secret (`whsec_…`), shown only here. Verify `X-Zynia-Signature` with it, or ignore it."
+					}
+				},
+				"required": ["id", "url", "events", "description", "created_at", "secret"]
+			},
+			"WebhookEventType": {
+				"type": "string",
+				"enum": [
+					"messages",
+					"statuses",
+					"message_template_status_update",
+					"message_template_quality_update",
+					"message_template_components_update",
+					"template_category_update",
+					"phone_number_quality_update",
+					"phone_number_name_update",
+					"account_update",
+					"account_review_update",
+					"account_alerts",
+					"business_capability_update",
+					"user_preferences",
+					"security",
+					"message_deliveries",
+					"messaging_postbacks",
+					"smb_message_echoes",
+					"smb_app_state_sync",
+					"history",
+					"campaign.started",
+					"campaign.paused",
+					"campaign.completed",
+					"campaign.canceled",
+					"conversation.assigned",
+					"conversation.reopened",
+					"conversation.status_changed",
+					"contact.opted_out",
+					"contact.opted_in"
+				],
+				"description": "An event of the catalog: Meta's webhook fields (`messages` and `statuses` split Meta's `messages`) and the gateway's own (`campaign.*`, `conversation.*`)."
+			},
+			"CreateWebhookSubscription": {
+				"type": "object",
+				"properties": {
+					"url": {
+						"type": "string",
+						"maxLength": 2048,
+						"description": "HTTPS, not an internal or private address.",
+						"example": "https://hooks.zapier.com/hooks/standard/123/abc/"
+					},
+					"events": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/WebhookEventType"
+						},
+						"minItems": 1
+					},
+					"description": {
+						"type": ["string", "null"],
+						"maxLength": 100,
+						"example": "Zap: novo lead"
+					}
+				},
+				"required": ["url", "events"]
+			},
+			"WebhookSubscription": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string",
+						"example": "3f9b6f0e-6a4c-4a57-9a1e-0c1d2e3f4a5b"
+					},
+					"url": {
+						"type": "string",
+						"example": "https://hooks.zapier.com/hooks/standard/123/abc/"
+					},
+					"events": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/WebhookEventType"
+						}
+					},
+					"description": {
+						"type": ["string", "null"]
+					},
+					"created_at": {
+						"type": "string",
+						"example": "2026-11-27T12:00:00.000Z"
+					}
+				},
+				"required": ["id", "url", "events", "description", "created_at"]
+			},
+			"Contact": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string",
+						"example": "3f9b6f0e-6a4c-4a57-9a1e-0c1d2e3f4a5b"
+					},
+					"display_name": {
+						"type": ["string", "null"]
+					},
+					"identities": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"kind": {
+									"type": "string",
+									"enum": ["phone", "wa_id", "bsuid", "web_visitor"]
+								},
+								"value": {
+									"type": "string"
+								}
+							},
+							"required": ["kind", "value"]
+						}
+					},
+					"created_at": {
+						"type": "string",
+						"example": "2026-11-30T12:00:00.000Z"
+					}
+				},
+				"required": ["id", "display_name", "identities", "created_at"]
+			},
+			"ContactConsentChange": {
+				"type": "object",
+				"properties": {
+					"contact_id": {
+						"type": "string"
+					},
+					"applied": {
+						"type": "boolean"
+					},
+					"reason": {
+						"type": "string",
+						"enum": ["unchanged", "stale"],
+						"description": "Only when `applied` is false. `unchanged`: it already was so. `stale`: the log has an event of the same category newer than `occurred_at` (an echo of an older change), so nothing was recorded."
+					},
+					"consent": {
+						"type": "object",
+						"properties": {
+							"marketing_opted_out_at": {
+								"type": ["string", "null"]
+							},
+							"utility_opted_out_at": {
+								"type": ["string", "null"]
+							},
+							"marketing_level": {
+								"type": "string",
+								"enum": ["none", "declared", "confirmed", "opted_out"],
+								"description": "`none`: no record. `declared`: opt-in told by the business. `confirmed`: given by the contact on WhatsApp. `opted_out`: the contact opted out."
+							},
+							"utility_level": {
+								"type": "string",
+								"enum": ["none", "declared", "confirmed", "opted_out"],
+								"description": "`none`: no record. `declared`: opt-in told by the business. `confirmed`: given by the contact on WhatsApp. `opted_out`: the contact opted out."
+							}
+						},
+						"required": [
+							"marketing_opted_out_at",
+							"utility_opted_out_at",
+							"marketing_level",
+							"utility_level"
+						]
+					}
+				},
+				"required": ["contact_id", "applied", "consent"]
+			},
+			"ErasedContact": {
+				"type": "object",
+				"properties": {
+					"erased": {
+						"type": "boolean",
+						"enum": [true]
+					},
+					"counts": {
+						"type": "object",
+						"properties": {
+							"conversations": {
+								"type": "integer"
+							},
+							"messages": {
+								"type": "integer"
+							},
+							"campaign_recipients": {
+								"type": "integer"
+							}
+						},
+						"required": ["conversations", "messages", "campaign_recipients"]
+					}
+				},
+				"required": ["erased", "counts"]
+			},
+			"OptInRequestSent": {
+				"type": "object",
+				"properties": {
+					"request_id": {
+						"type": "string"
+					},
+					"message_id": {
+						"type": "string"
+					},
+					"wamid": {
+						"type": ["string", "null"]
+					},
+					"category": {
+						"type": "string",
+						"enum": ["marketing", "utility"]
+					}
+				},
+				"required": ["request_id", "message_id", "wamid", "category"]
+			},
+			"OptInRequestBody": {
+				"type": "object",
+				"properties": {
+					"phone_number_id": {
+						"type": "string",
+						"pattern": "^\\d{1,32}$",
+						"example": "106540352242922"
+					},
+					"category": {
+						"type": "string",
+						"enum": ["marketing", "utility"]
+					},
+					"text": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 1024
+					},
+					"button_label": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 20
+					}
+				},
+				"required": ["phone_number_id", "category"]
+			}
+		},
+		"parameters": {}
+	},
+	"paths": {
+		"/phone-numbers": {
+			"get": {
+				"operationId": "listPhoneNumbers",
+				"tags": ["Phone numbers"],
+				"summary": "List phone numbers",
+				"description": "The API key's connected numbers.",
+				"security": [
+					{
+						"bearerAuth": []
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "The numbers.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"data": {
+											"type": "array",
+											"items": {
+												"$ref": "#/components/schemas/PhoneNumber"
+											}
+										}
+									},
+									"required": ["data"]
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Missing or invalid API key.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer realm=\"zynia-whatsapp-gateway\"`",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Unauthorized"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/phone-numbers/{pnid}": {
+			"get": {
+				"operationId": "getPhoneNumber",
+				"tags": ["Phone numbers"],
+				"summary": "Get live phone number status",
+				"description": "Meta's `GET /{phone-number-id}`, with the number's token.",
+				"externalDocs": {
+					"url": "https://developers.facebook.com/documentation/business-messaging/whatsapp/reference/whatsapp-business-phone-number/whatsapp-business-account-phone-number-api",
+					"description": "Meta's reference"
+				},
+				"security": [
+					{
+						"bearerAuth": []
+					}
+				],
+				"parameters": [
+					{
+						"schema": {
+							"type": "string",
+							"description": "Phone number ID (Meta).",
+							"example": "106540352242922"
+						},
+						"required": true,
+						"description": "Phone number ID (Meta).",
+						"name": "pnid",
+						"in": "path"
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Meta's response, passed through.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/MetaObject"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Missing or invalid API key.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer realm=\"zynia-whatsapp-gateway\"`",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Unauthorized"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "`phone_number_not_found`: not one of this API key's numbers.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					},
+					"429": {
+						"description": "`rate_limited`: more than 30 management calls a minute with this API key. `meta_rate_limited`: Meta's hourly call limit for this WhatsApp Business Account is reached, and the gateway does not call Meta until it lifts. Either way, retry after `Retry-After`.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					},
+					"default": {
+						"description": "Meta's error, passed through with Meta's HTTP status (see Meta's error codes).",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/MetaObject"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/phone-numbers/{pnid}/messages": {
+			"post": {
+				"operationId": "sendMessage",
+				"tags": ["Phone numbers"],
+				"summary": "Send a message",
+				"description": "Meta's `POST /{phone-number-id}/messages`: every message type, read receipts and typing indicators. `messaging_product` defaults to `whatsapp`. The body is at most 64 KB. With `Idempotency-Key`, a retry returns the first answer (`Idempotent-Replayed: true`).",
+				"externalDocs": {
+					"url": "https://developers.facebook.com/documentation/business-messaging/whatsapp/reference/whatsapp-business-phone-number/message-api",
+					"description": "Meta's reference"
+				},
+				"security": [
+					{
+						"bearerAuth": []
+					}
+				],
+				"parameters": [
+					{
+						"schema": {
+							"type": "string",
+							"description": "Phone number ID (Meta).",
+							"example": "106540352242922"
+						},
+						"required": true,
+						"description": "Phone number ID (Meta).",
+						"name": "pnid",
+						"in": "path"
+					},
+					{
+						"schema": {
+							"type": "string",
+							"pattern": "^[\\x21-\\x7e]{1,255}$",
+							"description": "1–255 printable ASCII characters."
+						},
+						"required": false,
+						"description": "1–255 printable ASCII characters.",
+						"name": "Idempotency-Key",
+						"in": "header"
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/MetaObject"
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Meta's response, passed through.",
+						"headers": {
+							"Idempotent-Replayed": {
+								"description": "`true` when this is a replay.",
+								"schema": {
+									"type": "string"
+								}
+							},
+							"Zynia-Readiness-Missing": {
+								"description": "Informative, never a refusal: the message went out, but its number isn't released for marketing by the readiness checklist, and the template is MARKETING (or not in the catalog). The values are the checklist's keys, comma-separated: `business_verification`, `display_name`, `opt_in_entry_point`. Absent on a replay, on a refusal from Meta, and when the readiness read failed (the message goes out with no header: the header only informs). It can lag the checklist by up to a minute.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/MetaObject"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "`invalid_request`: the request failed a gateway check.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Missing or invalid API key.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer realm=\"zynia-whatsapp-gateway\"`",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Unauthorized"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "`phone_number_suspended`: the number is suspended by the tenant's plan (it still receives messages; sending resumes when the plan has room for it). Or `insufficient_scope`: the key can't send.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "`phone_number_not_found`: not one of this API key's numbers.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "`consent_required` (a `template` the recipient's consent does not allow: `reason` is `opted_out`, `no_opt_in` or `opt_in_not_confirmed`; `detail: \"template_unknown\"` when the template is not in the catalog and was judged as marketing), `phone_number_not_ready`, `phone_number_offboarded` (a coexistence number that left the Cloud API from the WhatsApp Business app: it still receives messages, and sending resumes when it reconnects), or `idempotency_conflict` (same key still in progress). The consent check runs before the idempotency key: retrying a completed key after the contact's consent changed can return 409 instead of the stored replay.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "`payload_too_large`.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					},
+					"429": {
+						"description": "`rate_limited`: this number's send rate is saturated.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					},
+					"default": {
+						"description": "Meta's error, passed through with Meta's HTTP status (see Meta's error codes).",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/MetaObject"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/phone-numbers/{pnid}/media": {
+			"post": {
+				"operationId": "uploadMedia",
+				"tags": ["Media"],
+				"summary": "Upload media",
+				"description": "Meta's `POST /{phone-number-id}/media`. Up to 100 MB; `type` defaults to the file's MIME type.",
+				"externalDocs": {
+					"url": "https://developers.facebook.com/documentation/business-messaging/whatsapp/reference/whatsapp-business-phone-number/media-upload-api",
+					"description": "Meta's reference"
+				},
+				"security": [
+					{
+						"bearerAuth": []
+					}
+				],
+				"parameters": [
+					{
+						"schema": {
+							"type": "string",
+							"description": "Phone number ID (Meta).",
+							"example": "106540352242922"
+						},
+						"required": true,
+						"description": "Phone number ID (Meta).",
+						"name": "pnid",
+						"in": "path"
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"multipart/form-data": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"file": {
+										"type": "string",
+										"contentMediaType": "application/octet-stream"
+									},
+									"type": {
+										"type": "string",
+										"description": "MIME type, e.g. `image/jpeg`."
+									}
+								},
+								"required": ["file"]
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Meta's response, passed through.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/MetaObject"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "`invalid_request`: the request failed a gateway check.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Missing or invalid API key.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer realm=\"zynia-whatsapp-gateway\"`",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Unauthorized"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "`phone_number_not_found`: not one of this API key's numbers.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "`payload_too_large`.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					},
+					"default": {
+						"description": "Meta's error, passed through with Meta's HTTP status (see Meta's error codes).",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/MetaObject"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/phone-numbers/{pnid}/media/{mediaId}": {
+			"get": {
+				"operationId": "getMedia",
+				"tags": ["Media"],
+				"summary": "Get media metadata",
+				"description": "Meta's `GET /{media-id}`. Its `url` needs the business token and expires in 5 minutes: download through `…/content` instead.",
+				"externalDocs": {
+					"url": "https://developers.facebook.com/documentation/business-messaging/whatsapp/reference/media/media-api",
+					"description": "Meta's reference"
+				},
+				"security": [
+					{
+						"bearerAuth": []
+					}
+				],
+				"parameters": [
+					{
+						"schema": {
+							"type": "string",
+							"description": "Phone number ID (Meta).",
+							"example": "106540352242922"
+						},
+						"required": true,
+						"description": "Phone number ID (Meta).",
+						"name": "pnid",
+						"in": "path"
+					},
+					{
+						"schema": {
+							"type": "string",
+							"pattern": "^\\d{1,32}$",
+							"description": "Media ID (Meta)."
+						},
+						"required": true,
+						"description": "Media ID (Meta).",
+						"name": "mediaId",
+						"in": "path"
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Meta's response, passed through.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/MetaObject"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "`invalid_request`: the request failed a gateway check.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Missing or invalid API key.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer realm=\"zynia-whatsapp-gateway\"`",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Unauthorized"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "`phone_number_not_found`: not one of this API key's numbers.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					},
+					"default": {
+						"description": "Meta's error, passed through with Meta's HTTP status (see Meta's error codes).",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/MetaObject"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"operationId": "deleteMedia",
+				"tags": ["Media"],
+				"summary": "Delete media",
+				"description": "Meta's `DELETE /{media-id}`; the gateway's cached copy goes too.",
+				"externalDocs": {
+					"url": "https://developers.facebook.com/documentation/business-messaging/whatsapp/reference/media/media-api",
+					"description": "Meta's reference"
+				},
+				"security": [
+					{
+						"bearerAuth": []
+					}
+				],
+				"parameters": [
+					{
+						"schema": {
+							"type": "string",
+							"description": "Phone number ID (Meta).",
+							"example": "106540352242922"
+						},
+						"required": true,
+						"description": "Phone number ID (Meta).",
+						"name": "pnid",
+						"in": "path"
+					},
+					{
+						"schema": {
+							"type": "string",
+							"pattern": "^\\d{1,32}$",
+							"description": "Media ID (Meta)."
+						},
+						"required": true,
+						"description": "Media ID (Meta).",
+						"name": "mediaId",
+						"in": "path"
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Meta's response, passed through.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/MetaObject"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "`invalid_request`: the request failed a gateway check.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Missing or invalid API key.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer realm=\"zynia-whatsapp-gateway\"`",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Unauthorized"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "`phone_number_not_found`: not one of this API key's numbers.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					},
+					"default": {
+						"description": "Meta's error, passed through with Meta's HTTP status (see Meta's error codes).",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/MetaObject"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/phone-numbers/{pnid}/media/{mediaId}/content": {
+			"get": {
+				"operationId": "downloadMedia",
+				"tags": ["Media"],
+				"summary": "Download media",
+				"description": "The file itself, from the gateway cache or from Meta.",
+				"externalDocs": {
+					"url": "https://developers.facebook.com/documentation/business-messaging/whatsapp/reference/media/media-api",
+					"description": "Meta's reference"
+				},
+				"security": [
+					{
+						"bearerAuth": []
+					}
+				],
+				"parameters": [
+					{
+						"schema": {
+							"type": "string",
+							"description": "Phone number ID (Meta).",
+							"example": "106540352242922"
+						},
+						"required": true,
+						"description": "Phone number ID (Meta).",
+						"name": "pnid",
+						"in": "path"
+					},
+					{
+						"schema": {
+							"type": "string",
+							"pattern": "^\\d{1,32}$",
+							"description": "Media ID (Meta)."
+						},
+						"required": true,
+						"description": "Media ID (Meta).",
+						"name": "mediaId",
+						"in": "path"
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "The bytes, with the file's content type.",
+						"headers": {
+							"X-Zynia-Cache": {
+								"description": "`hit` when served from the gateway cache, `miss` when fetched from Meta.",
+								"schema": {
+									"type": "string",
+									"enum": ["hit", "miss"]
+								}
+							}
+						},
+						"content": {
+							"*/*": {
+								"schema": {
+									"type": "string",
+									"contentMediaType": "application/octet-stream"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "`invalid_request`: the request failed a gateway check.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Missing or invalid API key.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer realm=\"zynia-whatsapp-gateway\"`",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Unauthorized"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "`phone_number_not_found`: not one of this API key's numbers.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					},
+					"502": {
+						"description": "`media_not_found`: Meta did not hand over the file.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					},
+					"default": {
+						"description": "Meta's error, passed through with Meta's HTTP status (see Meta's error codes).",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/MetaObject"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/wabas": {
+			"get": {
+				"operationId": "listWabas",
+				"tags": ["WABAs"],
+				"summary": "List WhatsApp Business Accounts",
+				"description": "The API key's connected WABAs.",
+				"security": [
+					{
+						"bearerAuth": []
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "The WABAs.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"data": {
+											"type": "array",
+											"items": {
+												"$ref": "#/components/schemas/Waba"
+											}
+										}
+									},
+									"required": ["data"]
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Missing or invalid API key.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer realm=\"zynia-whatsapp-gateway\"`",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Unauthorized"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/wabas/{wabaId}/message_templates": {
+			"get": {
+				"operationId": "listTemplates",
+				"tags": ["Message templates"],
+				"summary": "List templates",
+				"description": "Meta's `GET /{waba-id}/message_templates`. Every query parameter is passed through (except `access_token` and `appsecret_proof`).",
+				"externalDocs": {
+					"url": "https://developers.facebook.com/documentation/business-messaging/whatsapp/reference/whatsapp-business-account/message-template-api",
+					"description": "Meta's reference"
+				},
+				"security": [
+					{
+						"bearerAuth": []
+					}
+				],
+				"parameters": [
+					{
+						"schema": {
+							"type": "string",
+							"pattern": "^\\d{1,32}$",
+							"description": "WhatsApp Business Account ID.",
+							"example": "102290129340398"
+						},
+						"required": true,
+						"description": "WhatsApp Business Account ID.",
+						"name": "wabaId",
+						"in": "path"
+					},
+					{
+						"schema": {
+							"type": "string"
+						},
+						"required": false,
+						"name": "fields",
+						"in": "query"
+					},
+					{
+						"schema": {
+							"type": "string"
+						},
+						"required": false,
+						"name": "limit",
+						"in": "query"
+					},
+					{
+						"schema": {
+							"type": "string"
+						},
+						"required": false,
+						"name": "after",
+						"in": "query"
+					},
+					{
+						"schema": {
+							"type": "string"
+						},
+						"required": false,
+						"name": "before",
+						"in": "query"
+					},
+					{
+						"schema": {
+							"type": "string"
+						},
+						"required": false,
+						"name": "name",
+						"in": "query"
+					},
+					{
+						"schema": {
+							"type": "string"
+						},
+						"required": false,
+						"name": "status",
+						"in": "query"
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Meta's response, passed through.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/MetaObject"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "`invalid_request`: the request failed a gateway check.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Missing or invalid API key.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer realm=\"zynia-whatsapp-gateway\"`",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Unauthorized"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "`waba_not_found`: not one of this API key's WABAs.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					},
+					"429": {
+						"description": "`rate_limited`: more than 30 management calls a minute with this API key. `meta_rate_limited`: Meta's hourly call limit for this WhatsApp Business Account is reached, and the gateway does not call Meta until it lifts. Either way, retry after `Retry-After`.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					},
+					"default": {
+						"description": "Meta's error, passed through with Meta's HTTP status (see Meta's error codes).",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/MetaObject"
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"operationId": "createTemplate",
+				"tags": ["Message templates"],
+				"summary": "Create a template",
+				"description": "Meta's `POST /{waba-id}/message_templates`, body passed through (at most 64 KB). The portal's template list follows.",
+				"externalDocs": {
+					"url": "https://developers.facebook.com/documentation/business-messaging/whatsapp/reference/whatsapp-business-account/message-template-api",
+					"description": "Meta's reference"
+				},
+				"security": [
+					{
+						"bearerAuth": []
+					}
+				],
+				"parameters": [
+					{
+						"schema": {
+							"type": "string",
+							"pattern": "^\\d{1,32}$",
+							"description": "WhatsApp Business Account ID.",
+							"example": "102290129340398"
+						},
+						"required": true,
+						"description": "WhatsApp Business Account ID.",
+						"name": "wabaId",
+						"in": "path"
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/MetaObject"
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Meta's response, passed through.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/MetaObject"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "`invalid_request`: the request failed a gateway check.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Missing or invalid API key.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer realm=\"zynia-whatsapp-gateway\"`",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Unauthorized"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "`waba_not_found`: not one of this API key's WABAs.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "`payload_too_large`.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					},
+					"429": {
+						"description": "`rate_limited`: more than 30 management calls a minute with this API key. `meta_rate_limited`: Meta's hourly call limit for this WhatsApp Business Account is reached, and the gateway does not call Meta until it lifts. Either way, retry after `Retry-After`.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					},
+					"default": {
+						"description": "Meta's error, passed through with Meta's HTTP status (see Meta's error codes).",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/MetaObject"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"operationId": "deleteTemplate",
+				"tags": ["Message templates"],
+				"summary": "Delete a template",
+				"description": "Meta's `DELETE /{waba-id}/message_templates`: by `name` (all languages, or one with `hsm_id`), or by `hsm_ids`.",
+				"externalDocs": {
+					"url": "https://developers.facebook.com/documentation/business-messaging/whatsapp/reference/whatsapp-business-account/message-template-api",
+					"description": "Meta's reference"
+				},
+				"security": [
+					{
+						"bearerAuth": []
+					}
+				],
+				"parameters": [
+					{
+						"schema": {
+							"type": "string",
+							"pattern": "^\\d{1,32}$",
+							"description": "WhatsApp Business Account ID.",
+							"example": "102290129340398"
+						},
+						"required": true,
+						"description": "WhatsApp Business Account ID.",
+						"name": "wabaId",
+						"in": "path"
+					},
+					{
+						"schema": {
+							"type": "string"
+						},
+						"required": false,
+						"name": "name",
+						"in": "query"
+					},
+					{
+						"schema": {
+							"type": "string"
+						},
+						"required": false,
+						"name": "hsm_id",
+						"in": "query"
+					},
+					{
+						"schema": {
+							"type": "string",
+							"description": "JSON array of template IDs."
+						},
+						"required": false,
+						"description": "JSON array of template IDs.",
+						"name": "hsm_ids",
+						"in": "query"
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Meta's response, passed through.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/MetaObject"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "`invalid_request`: the request failed a gateway check.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Missing or invalid API key.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer realm=\"zynia-whatsapp-gateway\"`",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Unauthorized"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "`waba_not_found`: not one of this API key's WABAs.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					},
+					"429": {
+						"description": "`rate_limited`: more than 30 management calls a minute with this API key. `meta_rate_limited`: Meta's hourly call limit for this WhatsApp Business Account is reached, and the gateway does not call Meta until it lifts. Either way, retry after `Retry-After`.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					},
+					"default": {
+						"description": "Meta's error, passed through with Meta's HTTP status (see Meta's error codes).",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/MetaObject"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/wabas/{wabaId}/message_templates/{templateId}": {
+			"post": {
+				"operationId": "editTemplate",
+				"tags": ["Message templates"],
+				"summary": "Edit a template",
+				"description": "Meta's `POST /{template-id}`, body passed through (at most 64 KB).",
+				"externalDocs": {
+					"url": "https://developers.facebook.com/documentation/business-messaging/whatsapp/reference/whatsapp-business-account/message-template-api",
+					"description": "Meta's reference"
+				},
+				"security": [
+					{
+						"bearerAuth": []
+					}
+				],
+				"parameters": [
+					{
+						"schema": {
+							"type": "string",
+							"pattern": "^\\d{1,32}$",
+							"description": "WhatsApp Business Account ID.",
+							"example": "102290129340398"
+						},
+						"required": true,
+						"description": "WhatsApp Business Account ID.",
+						"name": "wabaId",
+						"in": "path"
+					},
+					{
+						"schema": {
+							"type": "string",
+							"pattern": "^\\d{1,32}$",
+							"description": "Template ID (Meta)."
+						},
+						"required": true,
+						"description": "Template ID (Meta).",
+						"name": "templateId",
+						"in": "path"
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/MetaObject"
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Meta's response, passed through.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/MetaObject"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "`invalid_request`: the request failed a gateway check.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Missing or invalid API key.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer realm=\"zynia-whatsapp-gateway\"`",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Unauthorized"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "`waba_not_found`: not one of this API key's WABAs.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "`payload_too_large`.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					},
+					"429": {
+						"description": "`rate_limited`: more than 30 management calls a minute with this API key. `meta_rate_limited`: Meta's hourly call limit for this WhatsApp Business Account is reached, and the gateway does not call Meta until it lifts. Either way, retry after `Retry-After`.",
+						"headers": {
+							"Retry-After": {
+								"description": "Seconds to wait.",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					},
+					"default": {
+						"description": "Meta's error, passed through with Meta's HTTP status (see Meta's error codes).",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/MetaObject"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/openapi.json": {
+			"get": {
+				"operationId": "getOpenApiDocument",
+				"tags": ["Reference"],
+				"summary": "This document",
+				"description": "Public: no API key needed.",
+				"security": [],
+				"responses": {
+					"200": {
+						"description": "OpenAPI 3.1.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {},
+									"additionalProperties": {}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/webhooks": {
+			"post": {
+				"operationId": "createWebhookSubscription",
+				"tags": ["Webhooks"],
+				"summary": "Subscribe a URL to events",
+				"description": "Zapier's performSubscribe, n8n's create, Make's attach. Deliveries are signed POSTs, as in the portal's webhooks. At most 50 per company, apart from the portal's. A rotated key, in its grace period, cannot subscribe: use the new key.",
+				"security": [
+					{
+						"bearerAuth": []
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/CreateWebhookSubscription"
+							}
+						}
+					}
+				},
+				"responses": {
+					"201": {
+						"description": "Subscribed.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/CreatedWebhookSubscription"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "`invalid_request`: the request failed a gateway check.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Missing or invalid API key.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer realm=\"zynia-whatsapp-gateway\"`",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Unauthorized"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "`insufficient_scope`: this API key's scope does not allow this route.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "`subscription_limit`: the company already has 50 subscriptions through the API. `api_key_rotated`: this key was rotated; subscribe with the new key.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					}
+				}
+			},
+			"get": {
+				"operationId": "listWebhookSubscriptions",
+				"tags": ["Webhooks"],
+				"summary": "This key's subscriptions",
+				"description": "Active subscriptions made with this API key, oldest first, without secrets.",
+				"security": [
+					{
+						"bearerAuth": []
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "The subscriptions.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"data": {
+											"type": "array",
+											"items": {
+												"$ref": "#/components/schemas/WebhookSubscription"
+											}
+										}
+									},
+									"required": ["data"]
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Missing or invalid API key.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer realm=\"zynia-whatsapp-gateway\"`",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Unauthorized"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "`insufficient_scope`: this API key's scope does not allow this route.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/webhooks/{id}": {
+			"get": {
+				"operationId": "getWebhookSubscription",
+				"tags": ["Webhooks"],
+				"summary": "One subscription",
+				"description": "n8n's checkExists. Another key's, a portal webhook or a disabled subscription is 404.",
+				"security": [
+					{
+						"bearerAuth": []
+					}
+				],
+				"parameters": [
+					{
+						"schema": {
+							"type": "string",
+							"description": "The subscription id, from the 201."
+						},
+						"required": true,
+						"description": "The subscription id, from the 201.",
+						"name": "id",
+						"in": "path"
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "The subscription.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/WebhookSubscription"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Missing or invalid API key.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer realm=\"zynia-whatsapp-gateway\"`",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Unauthorized"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "`insufficient_scope`: this API key's scope does not allow this route.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "`webhook_not_found`: not an active subscription of this API key.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"operationId": "deleteWebhookSubscription",
+				"tags": ["Webhooks"],
+				"summary": "Unsubscribe",
+				"description": "Zapier's performUnsubscribe, n8n's delete, Make's detach. The subscription is disabled; its deliveries stay in the portal.",
+				"security": [
+					{
+						"bearerAuth": []
+					}
+				],
+				"parameters": [
+					{
+						"schema": {
+							"type": "string",
+							"description": "The subscription id, from the 201."
+						},
+						"required": true,
+						"description": "The subscription id, from the 201.",
+						"name": "id",
+						"in": "path"
+					}
+				],
+				"responses": {
+					"204": {
+						"description": "Unsubscribed."
+					},
+					"401": {
+						"description": "Missing or invalid API key.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer realm=\"zynia-whatsapp-gateway\"`",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Unauthorized"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "`insufficient_scope`: this API key's scope does not allow this route.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "`webhook_not_found`: not an active subscription of this API key.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/webhooks/samples/{type}": {
+			"get": {
+				"operationId": "getWebhookSample",
+				"tags": ["Webhooks"],
+				"summary": "A sample event",
+				"description": "Zapier's performList: a fixed example of the body a delivery of `type` sends, never the company's data. Its ids are fixed: don't deduplicate on them.",
+				"security": [
+					{
+						"bearerAuth": []
+					}
+				],
+				"parameters": [
+					{
+						"schema": {
+							"type": "string",
+							"example": "messages"
+						},
+						"required": true,
+						"name": "type",
+						"in": "path"
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "The sample body, in a list; `conversation.assigned` and `conversation.status_changed` add the bot cases after it (takeover, handover, the close by the bot).",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"data": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"additionalProperties": {}
+											}
+										}
+									},
+									"required": ["data"]
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Missing or invalid API key.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer realm=\"zynia-whatsapp-gateway\"`",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Unauthorized"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "`insufficient_scope`: this API key's scope does not allow this route.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "`unknown_event_type`: not a type of the catalog.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/contacts/lookup": {
+			"post": {
+				"operationId": "lookupContact",
+				"tags": ["Contacts"],
+				"summary": "Find a contact by one identity",
+				"description": "Exactly one of `phone` (normalized with the company country), `wa_id` or `bsuid`, in the JSON body (a POST, so the phone stays out of the URL and the logs). To erase a contact whose id you never stored.",
+				"security": [
+					{
+						"bearerAuth": []
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"phone": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 40,
+										"example": "+5541991112222"
+									},
+									"wa_id": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 40,
+										"example": "5541991112222"
+									},
+									"bsuid": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 200
+									}
+								}
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "The contact.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Contact"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "`invalid_request`: the request failed a gateway check.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Missing or invalid API key.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer realm=\"zynia-whatsapp-gateway\"`",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Unauthorized"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "`insufficient_scope`: this API key's scope does not allow this route.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "`contact_not_found`: no contact of this company with this id or identity.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/contacts/consent": {
+			"post": {
+				"operationId": "setContactConsent",
+				"tags": ["Contacts"],
+				"summary": "Opt a contact in or out (manual consent)",
+				"description": "Records a consent change that a person asked for outside WhatsApp (a CRM such as HubSpot, through a workflow, Zapier or n8n), with its evidence. Exactly one of `contact_id` or `phone` (normalized with the company country; the contact is created when missing, so an opt-out holds before the first send). `category` is `marketing`, `utility` or `all` (both). `occurred_at` is when the person asked, at most 5 minutes ahead: the newest event of each category wins (on a tie, the later arrival), so an echo older than it changes nothing and answers `applied: false`, `reason: stale`; an `all` with one category newer in the log is recorded for the other. Logged with source `api` and the key as author; a change emits `contact.opted_out` or `contact.opted_in`.",
+				"security": [
+					{
+						"bearerAuth": []
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"contact_id": {
+										"type": "string",
+										"format": "uuid"
+									},
+									"phone": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 40
+									},
+									"category": {
+										"type": "string",
+										"enum": ["marketing", "utility", "all"]
+									},
+									"action": {
+										"type": "string",
+										"enum": ["opt_in", "opt_out"]
+									},
+									"occurred_at": {
+										"type": "string",
+										"format": "date-time"
+									},
+									"evidence": {
+										"type": "object",
+										"properties": {
+											"method": {
+												"type": "string",
+												"enum": [
+													"whatsapp",
+													"email",
+													"phone_call",
+													"in_person",
+													"web_form",
+													"crm",
+													"other"
+												]
+											},
+											"text": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 2000
+											},
+											"system": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 60
+											},
+											"reference": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 500
+											}
+										},
+										"required": ["method", "text", "system"],
+										"additionalProperties": false
+									}
+								},
+								"required": ["category", "action", "occurred_at", "evidence"],
+								"additionalProperties": false
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Recorded, or why not (`applied: false`).",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ContactConsentChange"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "`invalid_request`: the request failed a gateway check.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Missing or invalid API key.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer realm=\"zynia-whatsapp-gateway\"`",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Unauthorized"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "`insufficient_scope`: this API key's scope does not allow this route.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "`contact_not_found`: no contact of this company with this id or identity.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/contacts/{id}": {
+			"delete": {
+				"operationId": "eraseContact",
+				"tags": ["Contacts"],
+				"summary": "Erase a contact (data subject request)",
+				"description": "Deletes the contact, its identities and attributes, its conversations and their messages; anonymizes its campaign rows; ends its site chat sessions. If it had opted out, a hash of its identities keeps the opt-out for a contact created later with them. The raw WhatsApp Business app history of a coexistence number is not erased here: it leaves within 180 days, or 30 days after its ingestion. Irreversible.",
+				"security": [
+					{
+						"bearerAuth": []
+					}
+				],
+				"parameters": [
+					{
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						},
+						"required": true,
+						"name": "id",
+						"in": "path"
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Erased.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ErasedContact"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "`invalid_request`: the request failed a gateway check.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Missing or invalid API key.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer realm=\"zynia-whatsapp-gateway\"`",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Unauthorized"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "`insufficient_scope`: this API key's scope does not allow this route.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "`contact_not_found`: no contact of this company with this id or identity.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/contacts/{id}/export": {
+			"get": {
+				"operationId": "exportContact",
+				"tags": ["Contacts"],
+				"summary": "Export a contact (data subject request)",
+				"description": "Everything the gateway holds about the contact, as one JSON document in the `zynia.contact-export.v1` format, streamed as a download (`contact-<id>.json`): the contact and its attributes, its identities, its consent log with the evidence (for WhatsApp signals, the webhook object Meta sent as `payload`; for the web pre-chat, the IP address and user agent of the visitor; an erasure removes them), its campaign rows, its entry point uses (the name and code of the entry point, the readable number, whether it was a new contact, an opt-in or a doubtful use), and its conversations with their messages (media as metadata only). Gateway ids, the message and media ids of Meta, internal notes, tags, assignments and agent names stay out; ids Meta sent inside the consent evidence or the ad referral stay as received. A connection cut mid-download leaves invalid JSON: download again.",
+				"security": [
+					{
+						"bearerAuth": []
+					}
+				],
+				"parameters": [
+					{
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						},
+						"required": true,
+						"name": "id",
+						"in": "path"
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "The export, `application/json`, as an attachment."
+					},
+					"400": {
+						"description": "`invalid_request`: the request failed a gateway check.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Missing or invalid API key.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer realm=\"zynia-whatsapp-gateway\"`",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Unauthorized"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "`insufficient_scope`: this API key's scope does not allow this route.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "`contact_not_found`: no contact of this company with this id or identity.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/consents/export": {
+			"get": {
+				"operationId": "exportConsentLog",
+				"tags": ["Contacts"],
+				"summary": "Export the company's consent log (audit)",
+				"description": "The whole consent log of the company, one event per line in `seq` order, as a download (`consent-log.csv` or `consent-log.json`, by `format`; default `json`). `since` (ISO-8601) keeps only events that happened at or after it; the file then is not a continuous chain (`occurred_at` does not follow `seq`): the hash of each row still recomputes, but checking the `prev_hash` links needs a full export. The JSON header and the audit record `since`. The log is append-only and hash-chained, so a third party can recompute every hash from the file alone. Columns (CSV; JSON uses camelCase names): `seq`, `id`, `tenant_id`, `occurred_at`, `created_at` (UTC, microseconds, as hashed), `contact_id` (kept after an erasure, pointing at a contact that no longer exists; empty only on events erased before the log became append-only), `phone` (read at export time; empty for an erased contact), `category`, `action`, `source`, `evidence`, `evidence_sha256`, `prev_hash`, `hash`, `redacted_at` (when an erasure removed the evidence). `evidence` is the text form of the stored jsonb, exactly what was hashed (the JSON also carries it parsed as `evidence`, and the exact text as `evidenceText`). To recompute: `evidence_sha256 = sha256(evidence)` in hex (UTF-8), and `hash = sha256(prev_hash|id|tenant_id|seq|contact_id|category|action|source|occurred_at|created_at|evidence_sha256)` in hex, with `|` as the separator, an empty `contact_id` when there is none, and an empty `prev_hash` on the first event. After an erasure the evidence is a redaction, so its hash no longer matches `evidence_sha256`: those events have `redacted_at`. Each export is audited. A connection cut mid-download leaves a cut file: download again.",
+				"security": [
+					{
+						"bearerAuth": []
+					}
+				],
+				"parameters": [
+					{
+						"schema": {
+							"type": "string",
+							"enum": ["csv", "json"],
+							"example": "csv"
+						},
+						"required": false,
+						"name": "format",
+						"in": "query"
+					},
+					{
+						"schema": {
+							"type": "string",
+							"example": "2026-12-01T00:00:00Z"
+						},
+						"required": false,
+						"name": "since",
+						"in": "query"
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "The log, `text/csv` or `application/json`, as an attachment."
+					},
+					"400": {
+						"description": "`invalid_request`: the request failed a gateway check.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Missing or invalid API key.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer realm=\"zynia-whatsapp-gateway\"`",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Unauthorized"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "`insufficient_scope`: this API key's scope does not allow this route.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/contacts/{id}/opt-in-request": {
+			"post": {
+				"operationId": "requestContactOptIn",
+				"tags": ["Contacts"],
+				"summary": "Ask a contact to confirm an opt-in on WhatsApp",
+				"description": "Sends an interactive message with one button in the contact’s latest conversation on `phone_number_id`, inside the 24 h customer service window (409 `window_closed` otherwise). The texts default to Portuguese ones. When the contact taps the button, a confirmed opt-in of `category` is recorded (source `opt_in_request`) and `contact.opted_in` is emitted with `level: confirmed`. 409 `already_confirmed` when the contact already has one; 409 `opt_in_already_requested` when an unanswered request for this category was sent less than 24 hours ago (checked before sending: two simultaneous calls can both send; a request Meta accepted but later failed to deliver still counts for the 24 hours). 409 `bot_active` while the bot holds the conversation (a person must take it over first).",
+				"security": [
+					{
+						"bearerAuth": []
+					}
+				],
+				"parameters": [
+					{
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						},
+						"required": true,
+						"name": "id",
+						"in": "path"
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/OptInRequestBody"
+							}
+						}
+					}
+				},
+				"responses": {
+					"201": {
+						"description": "Sent.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/OptInRequestSent"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "`invalid_request`: the request failed a gateway check.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Missing or invalid API key.",
+						"headers": {
+							"WWW-Authenticate": {
+								"description": "`Bearer realm=\"zynia-whatsapp-gateway\"`",
+								"schema": {
+									"type": "string"
+								}
+							}
+						},
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Unauthorized"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "`insufficient_scope`.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "`contact_not_found`.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "`window_closed`, `already_confirmed`, `opt_in_already_requested` (an unanswered request for this category was sent less than 24 hours ago, even if Meta later failed to deliver it), `bot_active` (the bot holds the conversation), `phone_number_not_ready`, `phone_number_suspended`, `phone_number_offboarded`.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					},
+					"429": {
+						"description": "`rate_limited`; `Retry-After` tells how many seconds to wait.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					},
+					"502": {
+						"description": "`meta_rejected`.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/GatewayError"
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	},
+	"webhooks": {}
+}
