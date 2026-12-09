@@ -226,23 +226,40 @@ describe('Message › Send Template', () => {
 		];
 		const ctx = fakeContext({
 			params: params({ templateOptions: { componentsJson: JSON.stringify(own) } }),
-			answers: [...answers(), { statusCode: 200, body: SENT }],
+			answers: [{ statusCode: 200, body: SENT }],
 		});
 		await node.execute.call(ctx as never);
 		expect(
-			(ctx.calls[2]!.body as { template: { components: unknown } }).template.components,
+			(ctx.calls[0]!.body as { template: { components: unknown } }).template.components,
 		).toEqual(own);
+	});
+
+	it('skips the number and template lookups when Components (JSON) is set', async () => {
+		const own = [{ type: 'body', parameters: [{ type: 'text', text: 'Ana' }] }];
+		const ctx = fakeContext({
+			params: params({ templateOptions: { componentsJson: JSON.stringify(own) } }),
+			answers: [{ statusCode: 200, body: SENT }],
+		});
+		const [out] = await node.execute.call(ctx as never);
+		expect(out![0]!.json).toEqual(SENT);
+		expect(ctx.calls.map((c) => `${String(c.method)} ${String(c.url)}`)).toEqual([
+			'POST /v1/phone-numbers/pn1/messages',
+		]);
+		expect(ctx.calls[0]!.body).toEqual({
+			messaging_product: 'whatsapp',
+			recipient_type: 'individual',
+			to: '5511999990000',
+			type: 'template',
+			template: { name: 'promo', language: { code: 'pt_BR' }, components: own },
+		});
 	});
 
 	it('refuses Components (JSON) that is not an array', async () => {
 		const ctx = fakeContext({
 			params: params({ templateOptions: { componentsJson: '{"type":"body"}' } }),
-			answers: [
-				{ statusCode: 200, body: PHONES },
-				{ statusCode: 200, body: TEMPLATE([{ type: 'BODY', text: 'x' }]) },
-			],
 		});
 		await expect(node.execute.call(ctx as never)).rejects.toThrow(/must be a JSON array/);
+		expect(ctx.calls).toHaveLength(0);
 	});
 
 	it.each([
@@ -266,20 +283,21 @@ describe('Message › Send Template', () => {
 			],
 		});
 		await node.execute.call(ctx as never);
-		const sent = (ctx.calls[2]!.body as { template: { components: Array<{ type: string }> } })
-			.template.components;
-		if (Array.isArray(componentsJson) && componentsJson.length)
+		const post = ctx.calls.at(-1)!;
+		const sent = (post.body as { template: { components: Array<{ type: string }> } }).template
+			.components;
+		if (Array.isArray(componentsJson) && componentsJson.length) {
 			expect(sent).toEqual(componentsJson);
-		else expect(sent.map((c) => c.type)).toEqual(['header', 'body']);
+			expect(ctx.calls).toHaveLength(1);
+		} else {
+			expect(sent.map((c) => c.type)).toEqual(['header', 'body']);
+			expect(ctx.calls).toHaveLength(3);
+		}
 	});
 
 	it('refuses Components (JSON) that is an object value, with the item index', async () => {
 		const ctx = fakeContext({
 			params: params({ templateOptions: { componentsJson: { type: 'body' } } }),
-			answers: [
-				{ statusCode: 200, body: PHONES },
-				{ statusCode: 200, body: TEMPLATE([{ type: 'BODY', text: 'x' }]) },
-			],
 		});
 		const error = await node.execute.call(ctx as never).catch((e: unknown) => e);
 		expect(error).toBeInstanceOf(NodeOperationError);
