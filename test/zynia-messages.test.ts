@@ -1,0 +1,292 @@
+import { describe, expect, it } from 'vitest';
+import { NodeApiError, NodeOperationError } from 'n8n-workflow';
+import { Zynia } from '../nodes/Zynia/Zynia.node';
+import { fakeContext, rl } from './helpers/context';
+
+const node = new Zynia();
+const SENT = {
+	messaging_product: 'whatsapp',
+	contacts: [{ wa_id: '5511999990000' }],
+	messages: [{ id: 'wamid.X' }],
+};
+const PHONES = { data: [{ phone_number_id: 'pn1', waba_id: 'w1' }] };
+const TEMPLATE = (components: unknown[], parameter_format = 'POSITIONAL') => ({
+	data: [
+		{
+			name: 'promo',
+			language: 'pt_BR',
+			status: 'APPROVED',
+			category: 'MARKETING',
+			parameter_format,
+			components,
+		},
+	],
+});
+
+describe('Message › Send Text', () => {
+	it('posts a text message with preview and idempotency key', async () => {
+		const ctx = fakeContext({
+			params: {
+				resource: 'message',
+				operation: 'sendText',
+				phoneNumberId: rl('pn1'),
+				to: '+55 11 99999-0000',
+				text: 'Olá',
+				textOptions: { previewUrl: true, idempotencyKey: 'order-1' },
+			},
+			answers: [{ statusCode: 200, body: SENT, headers: { 'idempotent-replayed': 'true' } }],
+		});
+		const [out] = await node.execute.call(ctx as never);
+		expect(ctx.calls[0]).toMatchObject({
+			method: 'POST',
+			url: '/v1/phone-numbers/pn1/messages',
+			headers: { 'Idempotency-Key': 'order-1' },
+			body: {
+				messaging_product: 'whatsapp',
+				to: '5511999990000',
+				type: 'text',
+				text: { body: 'Olá', preview_url: true },
+			},
+		});
+		expect(out).toEqual([
+			{ json: { ...SENT, _zynia: { idempotent_replayed: true } }, pairedItem: { item: 0 } },
+		]);
+	});
+
+	it('sends no Idempotency-Key header when the option is empty', async () => {
+		const ctx = fakeContext({
+			params: {
+				resource: 'message',
+				operation: 'sendText',
+				phoneNumberId: rl('pn1'),
+				to: '5511',
+				text: 'x',
+			},
+			answers: [{ statusCode: 200, body: SENT }],
+		});
+		const [out] = await node.execute.call(ctx as never);
+		expect(ctx.calls[0]!.headers).toEqual({});
+		expect(out![0]!.json).toEqual(SENT);
+	});
+
+	it('keeps going on failure when Continue On Fail is on', async () => {
+		const ctx = fakeContext({
+			params: {
+				resource: 'message',
+				operation: 'sendText',
+				phoneNumberId: rl('pn1'),
+				to: '5511',
+				text: 'x',
+			},
+			continueOnFail: true,
+			answers: [
+				{
+					statusCode: 409,
+					body: { error: { type: 'GatewayError', code: 'phone_number_not_ready', message: 'm' } },
+				},
+			],
+		});
+		const [out] = await node.execute.call(ctx as never);
+		expect(out).toEqual([
+			{ json: { error: 'The phone number is not ready to send yet' }, pairedItem: { item: 0 } },
+		]);
+	});
+});
+
+describe('Message › Send Template', () => {
+	const params = (extra: Record<string, unknown> = {}) => ({
+		resource: 'message',
+		operation: 'sendTemplate',
+		phoneNumberId: rl('pn1'),
+		to: '5511999990000',
+		template: 'promo|pt_BR',
+		variables: {
+			mappingMode: 'defineBelow',
+			value: { 'body.1': 'Ana', 'header.media': 'https://cdn.test/a.jpg' },
+		},
+		...extra,
+	});
+
+	it('builds the components from the variables', async () => {
+		const ctx = fakeContext({
+			params: params(),
+			answers: [
+				{ statusCode: 200, body: PHONES },
+				{
+					statusCode: 200,
+					body: TEMPLATE([
+						{ type: 'HEADER', format: 'IMAGE' },
+						{ type: 'BODY', text: 'Oi {{1}}' },
+					]),
+				},
+				{
+					statusCode: 200,
+					body: SENT,
+					headers: { 'zynia-readiness-missing': 'business_verification' },
+				},
+			],
+		});
+		const [out] = await node.execute.call(ctx as never);
+		expect(ctx.calls[2]).toMatchObject({
+			method: 'POST',
+			url: '/v1/phone-numbers/pn1/messages',
+			body: {
+				messaging_product: 'whatsapp',
+				recipient_type: 'individual',
+				to: '5511999990000',
+				type: 'template',
+				template: {
+					name: 'promo',
+					language: { code: 'pt_BR' },
+					components: [
+						{
+							type: 'header',
+							parameters: [{ type: 'image', image: { link: 'https://cdn.test/a.jpg' } }],
+						},
+						{ type: 'body', parameters: [{ type: 'text', text: 'Ana' }] },
+					],
+				},
+			},
+		});
+		expect(out![0]!.json._zynia).toEqual({ readiness_missing: ['business_verification'] });
+	});
+
+	it('refuses a missing variable before sending', async () => {
+		const ctx = fakeContext({
+			params: params({ variables: { mappingMode: 'defineBelow', value: { 'body.1': '' } } }),
+			answers: [
+				{ statusCode: 200, body: PHONES },
+				{ statusCode: 200, body: TEMPLATE([{ type: 'BODY', text: 'Oi {{1}}' }]) },
+			],
+		});
+		await expect(node.execute.call(ctx as never)).rejects.toThrow(
+			/Missing template variables: body.1/,
+		);
+		expect(ctx.calls).toHaveLength(2);
+	});
+
+	it('refuses an unsupported template unless Components (JSON) is given', async () => {
+		const answers = () => [
+			{ statusCode: 200, body: PHONES },
+			{
+				statusCode: 200,
+				body: TEMPLATE([
+					{ type: 'HEADER', format: 'LOCATION' },
+					{ type: 'BODY', text: 'Aqui' },
+				]),
+			},
+		];
+		const refused = fakeContext({ params: params(), answers: answers() });
+		await expect(node.execute.call(refused as never)).rejects.toThrow(/location header/);
+
+		const own = [
+			{
+				type: 'header',
+				parameters: [{ type: 'location', location: { latitude: 1, longitude: 2 } }],
+			},
+		];
+		const ctx = fakeContext({
+			params: params({ templateOptions: { componentsJson: JSON.stringify(own) } }),
+			answers: [...answers(), { statusCode: 200, body: SENT }],
+		});
+		await node.execute.call(ctx as never);
+		expect(
+			(ctx.calls[2]!.body as { template: { components: unknown } }).template.components,
+		).toEqual(own);
+	});
+
+	it('refuses Components (JSON) that is not an array', async () => {
+		const ctx = fakeContext({
+			params: params({ templateOptions: { componentsJson: '{"type":"body"}' } }),
+			answers: [
+				{ statusCode: 200, body: PHONES },
+				{ statusCode: 200, body: TEMPLATE([{ type: 'BODY', text: 'x' }]) },
+			],
+		});
+		await expect(node.execute.call(ctx as never)).rejects.toThrow(/must be a JSON array/);
+	});
+
+	it('says when the template is not found', async () => {
+		const ctx = fakeContext({
+			params: params(),
+			answers: [
+				{ statusCode: 200, body: PHONES },
+				{ statusCode: 200, body: { data: [] } },
+			],
+		});
+		await expect(node.execute.call(ctx as never)).rejects.toThrow(
+			/Template promo \(pt_BR\) was not found/,
+		);
+	});
+});
+
+describe('Zynia › error handling in execute', () => {
+	const textParams = {
+		resource: 'message',
+		operation: 'sendText',
+		phoneNumberId: rl('pn1'),
+		to: '5511',
+		text: 'x',
+	};
+
+	it('with Continue On Fail, turns a failing item into an error item and goes on', async () => {
+		const ctx = fakeContext({
+			params: textParams,
+			items: 2,
+			continueOnFail: true,
+			answers: [
+				{
+					statusCode: 409,
+					body: { error: { type: 'GatewayError', code: 'phone_number_not_ready', message: 'm' } },
+				},
+				{ statusCode: 200, body: SENT },
+			],
+		});
+		const [out] = await node.execute.call(ctx as never);
+		expect(out).toEqual([
+			{ json: { error: 'The phone number is not ready to send yet' }, pairedItem: { item: 0 } },
+			{ json: SENT, pairedItem: { item: 1 } },
+		]);
+	});
+
+	it('with Continue On Fail, reports a non-n8n error by its message', async () => {
+		// No queued answer: the fake HTTP helper throws a plain Error.
+		const ctx = fakeContext({ params: textParams, continueOnFail: true });
+		const [out] = await node.execute.call(ctx as never);
+		expect(out).toEqual([
+			{
+				json: { error: 'unexpected request POST /v1/phone-numbers/pn1/messages' },
+				pairedItem: { item: 0 },
+			},
+		]);
+	});
+
+	it('passes an n8n error through unchanged', async () => {
+		const ctx = fakeContext({
+			params: textParams,
+			answers: [
+				{ statusCode: 401, body: { error: { type: 'AuthError', code: 'bad_key', message: 'm' } } },
+			],
+		});
+		const error = await node.execute.call(ctx as never).catch((e: unknown) => e);
+		expect(error).toBeInstanceOf(NodeApiError);
+		expect((error as NodeApiError).httpCode).toBe('401');
+	});
+
+	it('passes a NodeOperationError through unchanged', async () => {
+		const ctx = fakeContext({ params: { ...textParams, operation: 'nope' } });
+		const error = await node.execute.call(ctx as never).catch((e: unknown) => e);
+		expect(error).toBeInstanceOf(NodeOperationError);
+		expect((error as NodeOperationError).message).toBe('Unsupported operation: message nope');
+	});
+
+	it('wraps a non-n8n error in a NodeOperationError with the item index', async () => {
+		const ctx = fakeContext({ params: textParams, items: 1 });
+		const error = await node.execute.call(ctx as never).catch((e: unknown) => e);
+		expect(error).toBeInstanceOf(NodeOperationError);
+		expect((error as NodeOperationError).message).toBe(
+			'unexpected request POST /v1/phone-numbers/pn1/messages',
+		);
+		expect((error as NodeOperationError).context.itemIndex).toBe(0);
+	});
+});
