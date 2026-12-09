@@ -1,8 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { clearTemplateCache } from '../nodes/Zynia/api';
 import { Zynia } from '../nodes/Zynia/Zynia.node';
 import { fakeContext, rl } from './helpers/context';
 
 const node = new Zynia();
+beforeEach(() => clearTemplateCache());
 const PHONES = {
 	data: [
 		{

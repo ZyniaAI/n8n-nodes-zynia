@@ -47,6 +47,22 @@ describe('describeFailure', () => {
 		expect(describeFailure(429, gw('rate_limited'), {}).message).toBe('Rate limit reached');
 	});
 
+	it("explains Meta's call limit and says Retry On Fail will not outlast it", () => {
+		const f = describeFailure(429, gw('meta_rate_limited'), { 'retry-after': '120' });
+		expect(f.message).toBe("Meta's call limit for this WhatsApp Business Account is reached");
+		expect(f.description).toContain('gateway says meta_rate_limited');
+		expect(f.description).toContain('Try again in 120 seconds');
+		expect(f.description).toContain('Retry On Fail will not outlast it');
+		expect(f.description).toContain('up to an hour');
+	});
+
+	it("explains Meta's call limit without Retry-After or a gateway message", () => {
+		const f = describeFailure(429, { error: { code: 'meta_rate_limited' } });
+		expect(f.description).toContain('Try again later');
+		expect(f.description).not.toContain('undefined');
+		expect(f.description).not.toMatch(/^\s/);
+	});
+
 	it('explains the other gateway codes it knows', () => {
 		for (const code of [
 			'phone_number_suspended',

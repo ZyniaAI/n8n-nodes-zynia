@@ -14,21 +14,34 @@ import { checkWebhookUrl, normaliseUrl, type UrlRejection } from './lib/webhook-
 import { zyniaRequest } from './transport';
 
 /**
- * While the workflow is active, "Listen for test event" runs these hooks in 'manual' mode with
- * the test URL. The test subscription keeps its own id and secret, so it never touches the
- * production one.
+ * While the workflow is active, "Listen for test event" runs these hooks with the test URL.
+ * The test subscription keeps its own id, secret and URL, so it never touches the production one.
  */
 interface Keys {
 	id: 'webhookId' | 'testWebhookId';
 	secret: 'webhookSecret' | 'testWebhookSecret';
+	url?: 'testWebhookUrl';
 }
+const PRODUCTION: Keys = { id: 'webhookId', secret: 'webhookSecret' };
+const TEST: Keys = { id: 'testWebhookId', secret: 'testWebhookSecret', url: 'testWebhookUrl' };
+/** checkExists, create and webhook() run in 'manual' mode for a test webhook. */
 const keysFor = (ctx: { getMode(): string }): Keys =>
-	ctx.getMode() === 'manual'
-		? { id: 'testWebhookId', secret: 'testWebhookSecret' }
-		: { id: 'webhookId', secret: 'webhookSecret' };
+	ctx.getMode() === 'manual' ? TEST : PRODUCTION;
+/**
+ * n8n deletes test and production webhooks alike in 'internal' mode (TestWebhooks and
+ * ActiveWorkflowManager, n8n 3.5), so delete tells them apart by URL: for a test webhook,
+ * the hook's URL is the test URL that create stored.
+ */
+const keysForDelete = (ctx: IHookFunctions, data: IDataObject): Keys =>
+	ctx.getMode() === 'manual' ||
+	(typeof data.testWebhookUrl === 'string' &&
+		data.testWebhookUrl === normaliseUrl(ctx.getNodeWebhookUrl('default') ?? ''))
+		? TEST
+		: PRODUCTION;
 const forget = (data: IDataObject, keys: Keys) => {
 	delete data[keys.id];
 	delete data[keys.secret];
+	if (keys.url) delete data[keys.url];
 };
 const subscriptionPath = (id: string) => `/webhooks/${encodeURIComponent(id)}`;
 
@@ -80,6 +93,9 @@ export class ZyniaTrigger implements INodeType {
 				const keys = keysFor(this);
 				const id = data[keys.id];
 				if (typeof id !== 'string') return false;
+				// Before the GET, which can throw: n8n then deletes the test webhook in 'internal'
+				// mode, and only this URL tells delete it is the test one (as in create).
+				if (keys.url) data[keys.url] = normaliseUrl(this.getNodeWebhookUrl('default') ?? '');
 				const res = await zyniaRequest.call(this, 'GET', subscriptionPath(id), {
 					allow: [404],
 				});
@@ -101,6 +117,10 @@ export class ZyniaTrigger implements INodeType {
 			},
 
 			async create(this: IHookFunctions): Promise<boolean> {
+				const data = this.getWorkflowStaticData('node');
+				const keys = keysFor(this);
+				// First, so that the delete n8n runs when create throws finds the test keys.
+				if (keys.url) data[keys.url] = normaliseUrl(this.getNodeWebhookUrl('default') ?? '');
 				const events = this.getNodeParameter('events', []) as string[];
 				if (!events.length)
 					throw new NodeOperationError(this.getNode(), 'Choose at least one event');
@@ -114,16 +134,15 @@ export class ZyniaTrigger implements INodeType {
 					body: { url: check.url, events, description },
 				});
 				const created = res.body as { id: string; secret: string };
-				const data = this.getWorkflowStaticData('node');
-				const keys = keysFor(this);
 				data[keys.id] = created.id;
 				data[keys.secret] = created.secret;
+				if (keys.url) data[keys.url] = check.url;
 				return true;
 			},
 
 			async delete(this: IHookFunctions): Promise<boolean> {
 				const data = this.getWorkflowStaticData('node');
-				const keys = keysFor(this);
+				const keys = keysForDelete(this, data);
 				const id = data[keys.id];
 				// 404: already gone. 401/403: the key was revoked, so the gateway no longer lets us (or
 				// anyone with it) manage the subscription; keeping the id would only block deactivation.

@@ -65,7 +65,10 @@ export async function listTemplates(
 			paging?: { next?: string; cursors?: { after?: string } };
 		}>;
 		out.push(...(res.body.data ?? []));
-		after = res.body.paging?.next ? res.body.paging.cursors?.after : undefined;
+		const next = res.body.paging?.next ? res.body.paging.cursors?.after : undefined;
+		// A cursor that does not move would make this loop forever.
+		if (next === after) break;
+		after = next;
 	} while (after && out.length < max);
 	return Number.isFinite(max) ? out.slice(0, max) : out;
 }
@@ -78,6 +81,37 @@ export function parseTemplateValue(value: string): { name: string; language: str
 		: { name: value, language: '' };
 }
 
+/** How long a found template definition is reused across executions. */
+export const TEMPLATE_CACHE_TTL_MS = 5 * 60_000;
+const TEMPLATE_CACHE_MAX = 500;
+const templateCache = new Map<string, { at: number; template: TemplateDefinition }>();
+
+export function clearTemplateCache(): void {
+	templateCache.clear();
+}
+
+/**
+ * The cache key. It starts with the id of the node's n8n credential and the gateway, so another
+ * credential cannot read a cached template by naming the same WABA; no key material is kept.
+ * Without a saved credential there is no key, and nothing is cached.
+ */
+async function templateCacheKey(
+	this: Context,
+	wabaId: string,
+	name: string,
+	language: string,
+): Promise<string | undefined> {
+	const credentialId = this.getNode().credentials?.zyniaApi?.id;
+	if (!credentialId) return undefined;
+	const { baseUrl } = await this.getCredentials('zyniaApi');
+	return JSON.stringify([credentialId, String(baseUrl ?? ''), wabaId, name, language]);
+}
+
+/**
+ * The template with its components. A hit is reused for TEMPLATE_CACHE_TTL_MS across
+ * executions (a workflow with one item per run would otherwise cost one call to Meta's
+ * rate-limited management API per send); a template that is not found or a failure is not cached.
+ */
 export async function findTemplate(
 	this: Context,
 	wabaId: string,
@@ -85,6 +119,10 @@ export async function findTemplate(
 	language: string,
 	itemIndex?: number,
 ): Promise<TemplateDefinition | undefined> {
+	const key = await templateCacheKey.call(this, wabaId, name, language);
+	const cached = key === undefined ? undefined : templateCache.get(key);
+	if (cached && Date.now() - cached.at < TEMPLATE_CACHE_TTL_MS) return cached.template;
+
 	const list = await listTemplates.call(
 		this,
 		wabaId,
@@ -93,5 +131,10 @@ export async function findTemplate(
 		itemIndex,
 	);
 	const hit = list.find((t) => t.name === name && t.language === language);
-	return hit ? (hit as unknown as TemplateDefinition) : undefined;
+	if (!hit) return undefined;
+	const template = hit as unknown as TemplateDefinition;
+	if (key === undefined) return template;
+	if (templateCache.size >= TEMPLATE_CACHE_MAX) templateCache.clear();
+	templateCache.set(key, { at: Date.now(), template });
+	return template;
 }

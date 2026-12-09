@@ -7,6 +7,7 @@ import { fakeContext } from './helpers/context';
 const trigger = new ZyniaTrigger();
 const hooks = trigger.webhookMethods.default;
 const URL_NOW = 'https://n8n.test/webhook/abc/webhook';
+const URL_TEST = 'https://n8n.test/webhook-test/abc/webhook';
 
 describe('checkExists', () => {
 	it('is false without a stored subscription', async () => {
@@ -99,11 +100,12 @@ describe('test mode (manual) next to production', () => {
 		expect(ctx.staticData).toEqual(production);
 	});
 
-	it('create keeps its own id and secret', async () => {
+	it('create keeps its own id, secret and URL', async () => {
 		const ctx = fakeContext({
 			params: { events: ['messages'] },
 			staticData: { ...production },
 			mode: 'manual',
+			webhookUrl: URL_TEST,
 			answers: [{ statusCode: 201, body: { id: 'wh_test', secret: 'test_secret' } }],
 		});
 		expect(await hooks.create.call(ctx as never)).toBe(true);
@@ -111,6 +113,7 @@ describe('test mode (manual) next to production', () => {
 			...production,
 			testWebhookId: 'wh_test',
 			testWebhookSecret: 'test_secret',
+			testWebhookUrl: URL_TEST,
 		});
 	});
 
@@ -126,10 +129,96 @@ describe('test mode (manual) next to production', () => {
 		expect(ctx.staticData).toEqual(production);
 	});
 
-	it('delete in production leaves the test subscription alone', async () => {
-		const test = { testWebhookId: 'wh_test', testWebhookSecret: 'test_secret' };
+	// n8n (3.5: TestWebhooks.deactivateWebhooks, ActiveWorkflowManager) deletes both test and
+	// production webhooks with mode 'internal'; only the hook's URL tells them apart.
+	const test = {
+		testWebhookId: 'wh_test',
+		testWebhookSecret: 'test_secret',
+		testWebhookUrl: URL_TEST,
+	};
+
+	it("delete of a test webhook in mode 'internal' removes only the test subscription", async () => {
 		const ctx = fakeContext({
 			staticData: { ...production, ...test },
+			mode: 'internal',
+			webhookUrl: URL_TEST,
+			answers: [{ statusCode: 204 }],
+		});
+		expect(await hooks.delete.call(ctx as never)).toBe(true);
+		expect(ctx.calls).toHaveLength(1);
+		expect(ctx.calls[0]).toMatchObject({ method: 'DELETE', url: '/v1/webhooks/wh_test' });
+		expect(ctx.staticData).toEqual(production);
+	});
+
+	it("delete of a test webhook in mode 'internal' works without a production subscription", async () => {
+		const ctx = fakeContext({
+			staticData: { ...test },
+			mode: 'internal',
+			webhookUrl: URL_TEST,
+			answers: [{ statusCode: 204 }],
+		});
+		await hooks.delete.call(ctx as never);
+		expect(ctx.calls[0]).toMatchObject({ method: 'DELETE', url: '/v1/webhooks/wh_test' });
+		expect(ctx.staticData).toEqual({});
+	});
+
+	it('delete of a test webhook matches its URL as the gateway stores it', async () => {
+		const ctx = fakeContext({
+			staticData: { ...production, ...test },
+			mode: 'internal',
+			webhookUrl: 'https://N8N.test:443/webhook-test/abc/webhook',
+			answers: [{ statusCode: 204 }],
+		});
+		await hooks.delete.call(ctx as never);
+		expect(ctx.calls[0]).toMatchObject({ url: '/v1/webhooks/wh_test' });
+		expect(ctx.staticData).toEqual(production);
+	});
+
+	// When create throws, n8n deletes the test webhook right away, in 'internal' mode, on the
+	// workflow's live static data (the production keys of an active workflow included).
+	it('a failed test create, then its delete, leaves the production subscription alone', async () => {
+		const staticData = { ...production };
+		const create = fakeContext({
+			params: { events: [] },
+			staticData,
+			mode: 'manual',
+			webhookUrl: URL_TEST,
+		});
+		await expect(hooks.create.call(create as never)).rejects.toThrow(/at least one event/);
+		const del = fakeContext({ staticData, mode: 'internal', webhookUrl: URL_TEST });
+		expect(await hooks.delete.call(del as never)).toBe(true);
+		expect(del.calls).toHaveLength(0);
+		expect(staticData).toEqual(production);
+	});
+
+	// checkExists can throw too (the GET fails); n8n then deletes the test webhook in 'internal'
+	// mode on the live static data, so the test URL marker has to be stored before the GET.
+	it('a failed test checkExists, then its delete, removes the test subscription only', async () => {
+		const staticData: Record<string, unknown> = { ...production, testWebhookId: 'wh_test' };
+		const check = fakeContext({
+			params: { events: ['messages'] },
+			staticData,
+			mode: 'manual',
+			webhookUrl: URL_TEST,
+			answers: [{ statusCode: 500, body: { error: 'internal_error' } }],
+		});
+		await expect(hooks.checkExists.call(check as never)).rejects.toThrow();
+		const del = fakeContext({
+			staticData,
+			mode: 'internal',
+			webhookUrl: URL_TEST,
+			answers: [{ statusCode: 204 }],
+		});
+		expect(await hooks.delete.call(del as never)).toBe(true);
+		expect(del.calls).toHaveLength(1);
+		expect(del.calls[0]).toMatchObject({ method: 'DELETE', url: '/v1/webhooks/wh_test' });
+		expect(staticData).toEqual(production);
+	});
+
+	it("delete in production (mode 'internal') leaves the test subscription alone", async () => {
+		const ctx = fakeContext({
+			staticData: { ...production, ...test },
+			mode: 'internal',
 			answers: [{ statusCode: 204 }],
 		});
 		await hooks.delete.call(ctx as never);

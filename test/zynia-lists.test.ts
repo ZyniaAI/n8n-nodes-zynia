@@ -75,4 +75,24 @@ describe('Template › Get Many', () => {
 		expect(ctx.calls[0]!.qs).toEqual({ limit: 100 });
 		expect(ctx.calls[1]!.qs).toEqual({ limit: 100, after: 'x' });
 	});
+
+	it('stops when the gateway repeats the cursor', async () => {
+		const page = (name: string) => ({
+			statusCode: 200,
+			body: { data: [tpl(name)], paging: { cursors: { after: 'x' }, next: 'n' } },
+		});
+		const ctx = fakeContext({
+			params: {
+				resource: 'template',
+				operation: 'getAll',
+				wabaId: rl('w1'),
+				returnAll: true,
+				filters: { status: 'ALL' },
+			},
+			answers: [page('a'), page('b'), page('c')],
+		});
+		const [out] = await node.execute.call(ctx as never);
+		expect(out!.map((i) => i.json.name)).toEqual(['a', 'b']);
+		expect(ctx.calls).toHaveLength(2);
+	});
 });

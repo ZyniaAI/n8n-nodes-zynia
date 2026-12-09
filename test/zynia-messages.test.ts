@@ -1,9 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NodeApiError, NodeOperationError } from 'n8n-workflow';
+import { clearTemplateCache, TEMPLATE_CACHE_TTL_MS } from '../nodes/Zynia/api';
 import { Zynia } from '../nodes/Zynia/Zynia.node';
 import { fakeContext, rl } from './helpers/context';
 
 const node = new Zynia();
+beforeEach(() => clearTemplateCache());
 const SENT = {
 	messaging_product: 'whatsapp',
 	contacts: [{ wa_id: '5511999990000' }],
@@ -226,23 +228,40 @@ describe('Message › Send Template', () => {
 		];
 		const ctx = fakeContext({
 			params: params({ templateOptions: { componentsJson: JSON.stringify(own) } }),
-			answers: [...answers(), { statusCode: 200, body: SENT }],
+			answers: [{ statusCode: 200, body: SENT }],
 		});
 		await node.execute.call(ctx as never);
 		expect(
-			(ctx.calls[2]!.body as { template: { components: unknown } }).template.components,
+			(ctx.calls[0]!.body as { template: { components: unknown } }).template.components,
 		).toEqual(own);
+	});
+
+	it('skips the number and template lookups when Components (JSON) is set', async () => {
+		const own = [{ type: 'body', parameters: [{ type: 'text', text: 'Ana' }] }];
+		const ctx = fakeContext({
+			params: params({ templateOptions: { componentsJson: JSON.stringify(own) } }),
+			answers: [{ statusCode: 200, body: SENT }],
+		});
+		const [out] = await node.execute.call(ctx as never);
+		expect(out![0]!.json).toEqual(SENT);
+		expect(ctx.calls.map((c) => `${String(c.method)} ${String(c.url)}`)).toEqual([
+			'POST /v1/phone-numbers/pn1/messages',
+		]);
+		expect(ctx.calls[0]!.body).toEqual({
+			messaging_product: 'whatsapp',
+			recipient_type: 'individual',
+			to: '5511999990000',
+			type: 'template',
+			template: { name: 'promo', language: { code: 'pt_BR' }, components: own },
+		});
 	});
 
 	it('refuses Components (JSON) that is not an array', async () => {
 		const ctx = fakeContext({
 			params: params({ templateOptions: { componentsJson: '{"type":"body"}' } }),
-			answers: [
-				{ statusCode: 200, body: PHONES },
-				{ statusCode: 200, body: TEMPLATE([{ type: 'BODY', text: 'x' }]) },
-			],
 		});
 		await expect(node.execute.call(ctx as never)).rejects.toThrow(/must be a JSON array/);
+		expect(ctx.calls).toHaveLength(0);
 	});
 
 	it.each([
@@ -266,20 +285,21 @@ describe('Message › Send Template', () => {
 			],
 		});
 		await node.execute.call(ctx as never);
-		const sent = (ctx.calls[2]!.body as { template: { components: Array<{ type: string }> } })
-			.template.components;
-		if (Array.isArray(componentsJson) && componentsJson.length)
+		const post = ctx.calls.at(-1)!;
+		const sent = (post.body as { template: { components: Array<{ type: string }> } }).template
+			.components;
+		if (Array.isArray(componentsJson) && componentsJson.length) {
 			expect(sent).toEqual(componentsJson);
-		else expect(sent.map((c) => c.type)).toEqual(['header', 'body']);
+			expect(ctx.calls).toHaveLength(1);
+		} else {
+			expect(sent.map((c) => c.type)).toEqual(['header', 'body']);
+			expect(ctx.calls).toHaveLength(3);
+		}
 	});
 
 	it('refuses Components (JSON) that is an object value, with the item index', async () => {
 		const ctx = fakeContext({
 			params: params({ templateOptions: { componentsJson: { type: 'body' } } }),
-			answers: [
-				{ statusCode: 200, body: PHONES },
-				{ statusCode: 200, body: TEMPLATE([{ type: 'BODY', text: 'x' }]) },
-			],
 		});
 		const error = await node.execute.call(ctx as never).catch((e: unknown) => e);
 		expect(error).toBeInstanceOf(NodeOperationError);
@@ -325,6 +345,88 @@ describe('Message › Send Template', () => {
 			'POST /v1/phone-numbers/pn1/messages',
 			'POST /v1/phone-numbers/pn1/messages',
 		]);
+	});
+
+	describe('template cache across executions', () => {
+		const BODY = TEMPLATE([{ type: 'BODY', text: 'Oi {{1}}' }]);
+		const gets = (ctx: { calls: Array<Record<string, unknown>> }) =>
+			ctx.calls.filter((c) => String(c.url).endsWith('/message_templates')).length;
+		const run = (
+			answers: Array<{ statusCode: number; body: unknown }>,
+			credentials?: Record<string, unknown>,
+			credentialId?: string | null,
+		) => {
+			const ctx = fakeContext({ params: params(), answers, credentials, credentialId });
+			return node.execute.call(ctx as never).then(() => ctx);
+		};
+		const first = () => [
+			{ statusCode: 200, body: PHONES },
+			{ statusCode: 200, body: BODY },
+			{ statusCode: 200, body: SENT },
+		];
+		const cached = () => [
+			{ statusCode: 200, body: PHONES },
+			{ statusCode: 200, body: SENT },
+		];
+
+		afterEach(() => vi.useRealTimers());
+
+		it('asks Meta once for two executions with the same credentials', async () => {
+			expect(gets(await run(first()))).toBe(1);
+			expect(gets(await run(cached()))).toBe(0);
+		});
+
+		it('keeps the cache apart per n8n credential', async () => {
+			expect(gets(await run(first()))).toBe(1);
+			const other = { apiKey: 'zgw_other', baseUrl: 'https://gw.test/' };
+			expect(gets(await run(first(), other, 'cred-2'))).toBe(1);
+			expect(gets(await run(cached()))).toBe(0);
+		});
+
+		it('does not cache without a saved credential', async () => {
+			expect(gets(await run(first(), undefined, null))).toBe(1);
+			expect(gets(await run(first(), undefined, null))).toBe(1);
+		});
+
+		it('keeps the cache apart per gateway', async () => {
+			expect(gets(await run(first()))).toBe(1);
+			const other = { apiKey: 'zgw_test', baseUrl: 'https://other.test/' };
+			expect(gets(await run(first(), other))).toBe(1);
+		});
+
+		it('asks again after the TTL', async () => {
+			vi.useFakeTimers();
+			vi.setSystemTime(new Date('2026-12-09T10:00:00Z'));
+			expect(gets(await run(first()))).toBe(1);
+			vi.setSystemTime(Date.now() + TEMPLATE_CACHE_TTL_MS - 1);
+			expect(gets(await run(cached()))).toBe(0);
+			vi.setSystemTime(Date.now() + 2);
+			expect(gets(await run(first()))).toBe(1);
+		});
+
+		it('does not cache a template that was not found', async () => {
+			const missing = fakeContext({
+				params: params(),
+				answers: [
+					{ statusCode: 200, body: PHONES },
+					{ statusCode: 200, body: { data: [] } },
+				],
+			});
+			await expect(node.execute.call(missing as never)).rejects.toThrow(/was not found/);
+			expect(gets(await run(first()))).toBe(1);
+		});
+
+		it('does not cache a failed lookup', async () => {
+			const failed = fakeContext({
+				params: params(),
+				answers: [
+					{ statusCode: 200, body: PHONES },
+					{ statusCode: 429, body: { error: { code: 'meta_rate_limited' } } },
+				],
+			});
+			await expect(node.execute.call(failed as never)).rejects.toThrow();
+			expect(gets(await run(first()))).toBe(1);
+		});
 	});
 
 	it('does not remember a failed lookup', async () => {

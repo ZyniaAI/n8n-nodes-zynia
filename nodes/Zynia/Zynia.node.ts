@@ -216,6 +216,21 @@ async function sendTemplate(this: IExecuteFunctions, i: number, memo: Memo): Pro
 		idempotencyKey?: string;
 	};
 
+	const components = parseComponents.call(this, options.componentsJson, i);
+
+	// Components (JSON) is the whole `components` of the message: nothing in the template
+	// definition is needed, so skip the number and template lookups (Meta's management API
+	// is rate limited).
+	if (components) {
+		return send.call(
+			this,
+			i,
+			phoneNumberId,
+			buildTemplateMessage({ name, language, components: [] }, to, {}, components),
+			options.idempotencyKey,
+		);
+	}
+
 	const waba = await remember(memo.wabas, phoneNumberId, () =>
 		wabaOfNumber.call(this, phoneNumberId, i),
 	);
@@ -227,8 +242,6 @@ async function sendTemplate(this: IExecuteFunctions, i: number, memo: Memo): Pro
 			itemIndex: i,
 		});
 
-	const components = parseComponents.call(this, options.componentsJson, i);
-
 	const mapper = this.getNodeParameter('variables', i, {}) as {
 		value?: Record<string, unknown> | null;
 	};
@@ -239,25 +252,23 @@ async function sendTemplate(this: IExecuteFunctions, i: number, memo: Memo): Pro
 		]),
 	);
 
-	if (!components) {
-		const reason = unsupportedReason(template.components);
-		if (reason)
-			throw new NodeOperationError(node, `Template not supported by this node (${reason})`, {
-				itemIndex: i,
-				description: 'Use the Components (JSON) option to send it.',
-			});
-		const missing = missingKeys(template, values);
-		if (missing.length)
-			throw new NodeOperationError(node, `Missing template variables: ${missing.join(', ')}`, {
-				itemIndex: i,
-			});
-	}
+	const reason = unsupportedReason(template.components);
+	if (reason)
+		throw new NodeOperationError(node, `Template not supported by this node (${reason})`, {
+			itemIndex: i,
+			description: 'Use the Components (JSON) option to send it.',
+		});
+	const missing = missingKeys(template, values);
+	if (missing.length)
+		throw new NodeOperationError(node, `Missing template variables: ${missing.join(', ')}`, {
+			itemIndex: i,
+		});
 
 	return send.call(
 		this,
 		i,
 		phoneNumberId,
-		buildTemplateMessage(template, to, values, components),
+		buildTemplateMessage(template, to, values),
 		options.idempotencyKey,
 	);
 }
