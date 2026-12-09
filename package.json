@@ -45,8 +45,13 @@
 	"n8n": {
 		"n8nNodesApiVersion": 1,
 		"strict": true,
-		"credentials": [],
-		"nodes": []
+		"credentials": [
+			"dist/credentials/ZyniaApi.credentials.js"
+		],
+		"nodes": [
+			"dist/nodes/Zynia/Zynia.node.js",
+			"dist/nodes/Zynia/ZyniaTrigger.node.js"
+		]
 	},
 	"devDependencies": {
 		"@n8n/node-cli": "1.5.4",
