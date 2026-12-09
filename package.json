@@ -15,6 +15,9 @@
 		"name": "Zynia",
 		"email": "dev@zynia.io"
 	},
+	"bugs": {
+		"url": "https://github.com/ZyniaAI/n8n-nodes-zynia/issues"
+	},
 	"repository": {
 		"type": "git",
 		"url": "https://github.com/ZyniaAI/n8n-nodes-zynia.git"

@@ -12,7 +12,17 @@ if (!res.ok) {
 	console.error(`GET ${base}/v1/openapi.json -> ${res.status}`);
 	process.exit(1);
 }
-const doc = await res.json();
+let doc;
+try {
+	doc = await res.json();
+} catch {
+	console.error(`GET ${base}/v1/openapi.json did not return JSON`);
+	process.exit(1);
+}
+if (!doc || typeof doc !== 'object' || !doc.paths || typeof doc.paths !== 'object') {
+	console.error(`GET ${base}/v1/openapi.json is not an OpenAPI document (no "paths" object)`);
+	process.exit(1);
+}
 doc.servers = [{ url: 'https://gateway.zynia.io/v1' }];
 await writeFile(
 	new URL('../contract/openapi.json', import.meta.url),
