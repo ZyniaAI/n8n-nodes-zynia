@@ -19,7 +19,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 'lts/*'
+          # Node 24 ships npm >= 11.5.1, which npm Trusted Publishing needs; the same version everywhere.
+          node-version: '24'
           cache: npm
       - run: npm ci
       - run: npm run lint

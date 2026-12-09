@@ -17,13 +17,21 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
-          node-version: 'lts/*'
-          cache: npm
+          # Node 24 ships npm >= 11.5.1, which npm Trusted Publishing needs.
+          node-version: '24'
           registry-url: 'https://registry.npmjs.org/'
-      - run: npm ci
+      # No cache and no install scripts: this job holds the publish credentials.
+      - run: npm ci --ignore-scripts
       - run: npm test
+      - name: Tag matches package.json and is on main
+        run: |
+          test "$GITHUB_REF_NAME" = "$(node -p "require('./package.json').version")"
+          git fetch origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
       - name: Release
         run: |
           [ -n "$NPM_TOKEN" ] && npm config set //registry.npmjs.org/:_authToken "$NPM_TOKEN"
