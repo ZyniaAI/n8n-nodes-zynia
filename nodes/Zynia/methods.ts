@@ -9,7 +9,7 @@ import {
 	listPhoneNumbers,
 	listTemplates,
 	parseTemplateValue,
-	TEMPLATE_FIELDS,
+	TEMPLATE_LIST_FIELDS,
 	wabaOfNumber,
 } from './api';
 import {
@@ -63,7 +63,7 @@ export const loadOptions = {
 		const waba = await wabaOfNumber.call(this, phone);
 		const templates = await listTemplates.call(this, waba, {
 			status: 'APPROVED',
-			fields: TEMPLATE_FIELDS,
+			fields: TEMPLATE_LIST_FIELDS,
 		});
 		return templates.map((t) => ({
 			name: `${String(t.name)} (${String(t.language)}, ${String(t.category)})`,

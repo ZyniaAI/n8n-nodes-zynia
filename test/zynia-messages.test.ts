@@ -88,8 +88,47 @@ describe('Message › Send Text', () => {
 		});
 		const [out] = await node.execute.call(ctx as never);
 		expect(out).toEqual([
-			{ json: { error: 'The phone number is not ready to send yet' }, pairedItem: { item: 0 } },
+			{
+				json: {
+					error: 'The phone number is not ready to send yet',
+					description: 'Finish connecting it in Zynia.',
+					httpCode: '409',
+				},
+				pairedItem: { item: 0 },
+			},
 		]);
+	});
+
+	it('refuses a `to` without digits and sends nothing', async () => {
+		const ctx = fakeContext({
+			params: {
+				resource: 'message',
+				operation: 'sendText',
+				phoneNumberId: rl('pn1'),
+				to: 'abc',
+				text: 'x',
+			},
+		});
+		const error = await node.execute.call(ctx as never).catch((e: unknown) => e);
+		expect(error).toBeInstanceOf(NodeOperationError);
+		expect((error as NodeOperationError).message).toMatch(/phone number/i);
+		expect((error as NodeOperationError).context.itemIndex).toBe(0);
+		expect(ctx.calls).toHaveLength(0);
+	});
+
+	it('accepts a numeric `to`', async () => {
+		const ctx = fakeContext({
+			params: {
+				resource: 'message',
+				operation: 'sendText',
+				phoneNumberId: rl('pn1'),
+				to: 5511999990000,
+				text: 'x',
+			},
+			answers: [{ statusCode: 200, body: SENT }],
+		});
+		await node.execute.call(ctx as never);
+		expect((ctx.calls[0]!.body as { to: string }).to).toBe('5511999990000');
 	});
 });
 
@@ -206,6 +245,105 @@ describe('Message › Send Template', () => {
 		await expect(node.execute.call(ctx as never)).rejects.toThrow(/must be a JSON array/);
 	});
 
+	it.each([
+		['an array from an expression', [{ type: 'body', parameters: [] }]],
+		['an empty string', ''],
+		['"[]"', '[]'],
+		['an empty array', []],
+	])('takes Components (JSON) as %s without crashing', async (_label, componentsJson) => {
+		const ctx = fakeContext({
+			params: params({ templateOptions: { componentsJson } }),
+			answers: [
+				{ statusCode: 200, body: PHONES },
+				{
+					statusCode: 200,
+					body: TEMPLATE([
+						{ type: 'HEADER', format: 'IMAGE' },
+						{ type: 'BODY', text: 'Oi {{1}}' },
+					]),
+				},
+				{ statusCode: 200, body: SENT },
+			],
+		});
+		await node.execute.call(ctx as never);
+		const sent = (ctx.calls[2]!.body as { template: { components: Array<{ type: string }> } })
+			.template.components;
+		if (Array.isArray(componentsJson) && componentsJson.length)
+			expect(sent).toEqual(componentsJson);
+		else expect(sent.map((c) => c.type)).toEqual(['header', 'body']);
+	});
+
+	it('refuses Components (JSON) that is an object value, with the item index', async () => {
+		const ctx = fakeContext({
+			params: params({ templateOptions: { componentsJson: { type: 'body' } } }),
+			answers: [
+				{ statusCode: 200, body: PHONES },
+				{ statusCode: 200, body: TEMPLATE([{ type: 'BODY', text: 'x' }]) },
+			],
+		});
+		const error = await node.execute.call(ctx as never).catch((e: unknown) => e);
+		expect(error).toBeInstanceOf(NodeOperationError);
+		expect((error as NodeOperationError).message).toMatch(/must be a JSON array/);
+		expect((error as NodeOperationError).context.itemIndex).toBe(0);
+	});
+
+	it('works with a numeric `to` and refuses one without digits before any request', async () => {
+		const ok = fakeContext({
+			params: params({ to: 5511999990000 }),
+			answers: [
+				{ statusCode: 200, body: PHONES },
+				{ statusCode: 200, body: TEMPLATE([{ type: 'BODY', text: 'Oi {{1}}' }]) },
+				{ statusCode: 200, body: SENT },
+			],
+		});
+		await node.execute.call(ok as never);
+		expect((ok.calls[2]!.body as { to: string }).to).toBe('5511999990000');
+
+		const bad = fakeContext({ params: params({ to: 'abc' }) });
+		const error = await node.execute.call(bad as never).catch((e: unknown) => e);
+		expect(error).toBeInstanceOf(NodeOperationError);
+		expect((error as NodeOperationError).context.itemIndex).toBe(0);
+		expect(bad.calls).toHaveLength(0);
+	});
+
+	it('looks the number and the template up once per execute, however many items', async () => {
+		const ctx = fakeContext({
+			params: params(),
+			items: 2,
+			answers: [
+				{ statusCode: 200, body: PHONES },
+				{ statusCode: 200, body: TEMPLATE([{ type: 'BODY', text: 'Oi {{1}}' }]) },
+				{ statusCode: 200, body: SENT },
+				{ statusCode: 200, body: SENT },
+			],
+		});
+		const [out] = await node.execute.call(ctx as never);
+		expect(out).toHaveLength(2);
+		expect(ctx.calls.map((c) => `${String(c.method)} ${String(c.url)}`)).toEqual([
+			'GET /v1/phone-numbers',
+			'GET /v1/wabas/w1/message_templates',
+			'POST /v1/phone-numbers/pn1/messages',
+			'POST /v1/phone-numbers/pn1/messages',
+		]);
+	});
+
+	it('does not remember a failed lookup', async () => {
+		const ctx = fakeContext({
+			params: params(),
+			items: 2,
+			continueOnFail: true,
+			answers: [
+				{ statusCode: 500, body: { error: 'internal_error' } },
+				{ statusCode: 200, body: PHONES },
+				{ statusCode: 200, body: TEMPLATE([{ type: 'BODY', text: 'Oi {{1}}' }]) },
+				{ statusCode: 200, body: SENT },
+			],
+		});
+		const [out] = await node.execute.call(ctx as never);
+		expect(out![0]!.json.error).toBeDefined();
+		expect(out![1]!.json).toEqual(SENT);
+	});
+
 	it('says when the template is not found', async () => {
 		const ctx = fakeContext({
 			params: params(),
@@ -244,7 +382,14 @@ describe('Zynia › error handling in execute', () => {
 		});
 		const [out] = await node.execute.call(ctx as never);
 		expect(out).toEqual([
-			{ json: { error: 'The phone number is not ready to send yet' }, pairedItem: { item: 0 } },
+			{
+				json: {
+					error: 'The phone number is not ready to send yet',
+					description: 'Finish connecting it in Zynia.',
+					httpCode: '409',
+				},
+				pairedItem: { item: 0 },
+			},
 			{ json: SENT, pairedItem: { item: 1 } },
 		]);
 	});

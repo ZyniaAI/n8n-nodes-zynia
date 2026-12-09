@@ -19,6 +19,8 @@ export interface FakeOptions {
 	workflowName?: string;
 	continueOnFail?: boolean;
 	credentials?: Record<string, unknown>;
+	/** n8n's execution mode; hooks run in 'manual' while the user listens for a test event. */
+	mode?: 'manual' | 'trigger' | 'webhook';
 }
 
 const NODE = {
@@ -63,6 +65,7 @@ export function fakeContext(o: FakeOptions = {}) {
 				: read(name, indexOrFallback, fallback as { extractValue?: boolean }),
 		getCurrentNodeParameter: (name: string, options?: { extractValue?: boolean }) =>
 			read(name, undefined, options),
+		getMode: () => o.mode ?? 'trigger',
 		getWorkflowStaticData: () => staticData,
 		getNodeWebhookUrl: () => o.webhookUrl ?? 'https://n8n.test/webhook/abc/webhook',
 		continueOnFail: () => o.continueOnFail ?? false,

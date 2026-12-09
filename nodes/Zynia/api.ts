@@ -11,7 +11,10 @@ export interface PhoneNumber extends IDataObject {
 	verified_name: string | null;
 }
 
+/** The whole template, as needed to build a message or the variable fields. */
 export const TEMPLATE_FIELDS = 'name,language,status,category,parameter_format,components';
+/** What the template dropdown shows; no components, which makes the list heavy. */
+export const TEMPLATE_LIST_FIELDS = 'name,language,category,status';
 
 export async function listPhoneNumbers(this: Context, itemIndex?: number): Promise<PhoneNumber[]> {
 	const res = (await zyniaRequest.call(this, 'GET', '/phone-numbers', {

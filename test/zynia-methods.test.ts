@@ -62,9 +62,10 @@ describe('loadOptions.getTemplates', () => {
 		]);
 		expect(ctx.calls[1]).toMatchObject({
 			url: '/v1/wabas/w1/message_templates',
-			qs: { status: 'APPROVED', limit: 100 },
+			qs: { status: 'APPROVED', limit: 100, fields: 'name,language,category,status' },
 		});
 		expect(ctx.calls[2]).toMatchObject({ qs: { after: 'c1' } });
+		expect(String((ctx.calls[1]!.qs as { fields: string }).fields)).not.toContain('components');
 	});
 
 	it('is empty without a number', async () => {

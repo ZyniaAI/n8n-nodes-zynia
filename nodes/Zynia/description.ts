@@ -36,7 +36,7 @@ const idempotencyKey: INodeProperties = {
 	type: 'string',
 	default: '',
 	description:
-		'Up to 255 printable ASCII characters. A retry with the same key returns the first answer instead of sending again. Use it with Retry On Fail.',
+		'Up to 255 printable ASCII characters. A retry with the same key returns the first answer instead of sending again. Use it with Retry On Fail. The key must be unique per item: set it with an expression (for example, one built from a field of the input item), because a fixed key makes every item after the first return the first message’s answer.',
 };
 
 export const properties: INodeProperties[] = [
@@ -146,7 +146,7 @@ export const properties: INodeProperties[] = [
 		default: { mappingMode: 'defineBelow', value: null },
 		required: true,
 		typeOptions: {
-			loadOptionsDependsOn: ['template'],
+			loadOptionsDependsOn: ['phoneNumberId.value', 'template'],
 			resourceMapper: {
 				resourceMapperMethod: 'getTemplateVariables',
 				mode: 'add',

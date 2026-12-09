@@ -15,10 +15,31 @@ import {
 } from './api';
 import { properties } from './description';
 import { sendMeta } from './lib/headers';
-import { buildTemplateMessage, missingKeys, type Values } from './lib/template-message';
+import {
+	buildTemplateMessage,
+	missingKeys,
+	type TemplateDefinition,
+	type Values,
+} from './lib/template-message';
 import { unsupportedReason } from './lib/template-variables';
 import { listSearch, loadOptions, resourceMapping } from './methods';
 import { zyniaRequest, type ZyniaResponse } from './transport';
+
+/** Lookups shared by the items of one execute() call. A rejected lookup is dropped, not remembered. */
+interface Memo {
+	wabas: Map<string, Promise<string>>;
+	templates: Map<string, Promise<TemplateDefinition | undefined>>;
+}
+
+function remember<T>(cache: Map<string, Promise<T>>, key: string, load: () => Promise<T>) {
+	let hit = cache.get(key);
+	if (!hit) {
+		hit = load();
+		cache.set(key, hit);
+		hit.catch(() => cache.delete(key));
+	}
+	return hit;
+}
 
 export class Zynia implements INodeType {
 	description: INodeTypeDescription = {
@@ -42,6 +63,7 @@ export class Zynia implements INodeType {
 	async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
 		const items = this.getInputData();
 		const out: INodeExecutionData[] = [];
+		const memo: Memo = { wabas: new Map(), templates: new Map() };
 
 		for (let i = 0; i < items.length; i++) {
 			try {
@@ -67,7 +89,7 @@ export class Zynia implements INodeType {
 				} else if (resource === 'message' && operation === 'sendText') {
 					results = [await sendText.call(this, i)];
 				} else if (resource === 'message' && operation === 'sendTemplate') {
-					results = [await sendTemplate.call(this, i)];
+					results = [await sendTemplate.call(this, i, memo)];
 				} else {
 					throw new NodeOperationError(
 						this.getNode(),
@@ -79,7 +101,7 @@ export class Zynia implements INodeType {
 				for (const json of results) out.push({ json, pairedItem: { item: i } });
 			} catch (error) {
 				if (this.continueOnFail()) {
-					out.push({ json: { error: (error as Error).message }, pairedItem: { item: i } });
+					out.push({ json: errorJson(error), pairedItem: { item: i } });
 					continue;
 				}
 				throw error instanceof NodeApiError || error instanceof NodeOperationError
@@ -91,7 +113,51 @@ export class Zynia implements INodeType {
 	}
 }
 
-const digits = (to: string) => to.replace(/[^\d]/g, '');
+/** What a failed item carries with Continue On Fail: the message, plus what n8n knows of the failure. */
+function errorJson(error: unknown): IDataObject {
+	const e = error as { message?: string; description?: unknown; httpCode?: unknown };
+	const json: IDataObject = { error: e.message ?? String(error) };
+	if (typeof e.description === 'string' && e.description) json.description = e.description;
+	if (e.httpCode !== undefined && e.httpCode !== null && e.httpCode !== '')
+		json.httpCode = String(e.httpCode);
+	return json;
+}
+
+/** The recipient as digits only (a number typed with +, spaces or dashes, or an expression that gave a number). */
+function recipient(this: IExecuteFunctions, i: number): string {
+	const to = String(this.getNodeParameter('to', i) ?? '').replace(/\D/g, '');
+	if (!to)
+		throw new NodeOperationError(this.getNode(), 'The recipient phone number has no digits', {
+			itemIndex: i,
+			description: 'Use the number with country code, for example 5511999990000.',
+		});
+	return to;
+}
+
+/** Components (JSON) as an array, or undefined when it is empty or "[]" (not given). */
+function parseComponents(
+	this: IExecuteFunctions,
+	value: unknown,
+	i: number,
+): unknown[] | undefined {
+	const invalid = () =>
+		new NodeOperationError(this.getNode(), 'Components (JSON) must be a JSON array', {
+			itemIndex: i,
+		});
+	let parsed: unknown = value;
+	if (typeof value === 'string') {
+		const raw = value.trim();
+		if (!raw || raw === '[]') return undefined;
+		try {
+			parsed = JSON.parse(raw);
+		} catch {
+			throw invalid();
+		}
+	}
+	if (parsed === undefined || parsed === null) return undefined;
+	if (!Array.isArray(parsed)) throw invalid();
+	return parsed.length ? parsed : undefined;
+}
 
 function idempotencyHeaders(key: unknown): IDataObject {
 	return typeof key === 'string' && key.trim() ? { 'Idempotency-Key': key.trim() } : {};
@@ -128,7 +194,7 @@ async function sendText(this: IExecuteFunctions, i: number): Promise<IDataObject
 	};
 	const body = {
 		messaging_product: 'whatsapp',
-		to: digits(this.getNodeParameter('to', i) as string),
+		to: recipient.call(this, i),
 		type: 'text',
 		text: {
 			body: this.getNodeParameter('text', i) as string,
@@ -138,43 +204,30 @@ async function sendText(this: IExecuteFunctions, i: number): Promise<IDataObject
 	return send.call(this, i, phoneNumberId, body, options.idempotencyKey);
 }
 
-async function sendTemplate(this: IExecuteFunctions, i: number): Promise<IDataObject> {
+async function sendTemplate(this: IExecuteFunctions, i: number, memo: Memo): Promise<IDataObject> {
 	const node = this.getNode();
 	const phoneNumberId = this.getNodeParameter('phoneNumberId', i, '', {
 		extractValue: true,
 	}) as string;
-	const to = digits(this.getNodeParameter('to', i) as string);
+	const to = recipient.call(this, i);
 	const { name, language } = parseTemplateValue(this.getNodeParameter('template', i) as string);
 	const options = this.getNodeParameter('templateOptions', i, {}) as {
-		componentsJson?: string;
+		componentsJson?: unknown;
 		idempotencyKey?: string;
 	};
 
-	const waba = await wabaOfNumber.call(this, phoneNumberId, i);
-	const template = await findTemplate.call(this, waba, name, language, i);
+	const waba = await remember(memo.wabas, phoneNumberId, () =>
+		wabaOfNumber.call(this, phoneNumberId, i),
+	);
+	const template = await remember(memo.templates, `${waba}|${name}|${language}`, () =>
+		findTemplate.call(this, waba, name, language, i),
+	);
 	if (!template)
 		throw new NodeOperationError(node, `Template ${name} (${language}) was not found`, {
 			itemIndex: i,
 		});
 
-	let components: unknown[] | undefined;
-	const raw = (options.componentsJson ?? '').trim();
-	if (raw && raw !== '[]') {
-		let parsed: unknown;
-		try {
-			parsed =
-				typeof options.componentsJson === 'string' ? JSON.parse(raw) : options.componentsJson;
-		} catch {
-			throw new NodeOperationError(node, 'Components (JSON) must be a JSON array', {
-				itemIndex: i,
-			});
-		}
-		if (!Array.isArray(parsed))
-			throw new NodeOperationError(node, 'Components (JSON) must be a JSON array', {
-				itemIndex: i,
-			});
-		components = parsed;
-	}
+	const components = parseComponents.call(this, options.componentsJson, i);
 
 	const mapper = this.getNodeParameter('variables', i, {}) as {
 		value?: Record<string, unknown> | null;
