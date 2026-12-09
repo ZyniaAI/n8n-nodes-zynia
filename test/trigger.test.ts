@@ -191,6 +191,30 @@ describe('test mode (manual) next to production', () => {
 		expect(staticData).toEqual(production);
 	});
 
+	// checkExists can throw too (the GET fails); n8n then deletes the test webhook in 'internal'
+	// mode on the live static data, so the test URL marker has to be stored before the GET.
+	it('a failed test checkExists, then its delete, removes the test subscription only', async () => {
+		const staticData: Record<string, unknown> = { ...production, testWebhookId: 'wh_test' };
+		const check = fakeContext({
+			params: { events: ['messages'] },
+			staticData,
+			mode: 'manual',
+			webhookUrl: URL_TEST,
+			answers: [{ statusCode: 500, body: { error: 'internal_error' } }],
+		});
+		await expect(hooks.checkExists.call(check as never)).rejects.toThrow();
+		const del = fakeContext({
+			staticData,
+			mode: 'internal',
+			webhookUrl: URL_TEST,
+			answers: [{ statusCode: 204 }],
+		});
+		expect(await hooks.delete.call(del as never)).toBe(true);
+		expect(del.calls).toHaveLength(1);
+		expect(del.calls[0]).toMatchObject({ method: 'DELETE', url: '/v1/webhooks/wh_test' });
+		expect(staticData).toEqual(production);
+	});
+
 	it("delete in production (mode 'internal') leaves the test subscription alone", async () => {
 		const ctx = fakeContext({
 			staticData: { ...production, ...test },

@@ -93,6 +93,9 @@ export class ZyniaTrigger implements INodeType {
 				const keys = keysFor(this);
 				const id = data[keys.id];
 				if (typeof id !== 'string') return false;
+				// Before the GET, which can throw: n8n then deletes the test webhook in 'internal'
+				// mode, and only this URL tells delete it is the test one (as in create).
+				if (keys.url) data[keys.url] = normaliseUrl(this.getNodeWebhookUrl('default') ?? '');
 				const res = await zyniaRequest.call(this, 'GET', subscriptionPath(id), {
 					allow: [404],
 				});
