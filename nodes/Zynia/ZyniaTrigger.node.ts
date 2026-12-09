@@ -114,6 +114,10 @@ export class ZyniaTrigger implements INodeType {
 			},
 
 			async create(this: IHookFunctions): Promise<boolean> {
+				const data = this.getWorkflowStaticData('node');
+				const keys = keysFor(this);
+				// First, so that the delete n8n runs when create throws finds the test keys.
+				if (keys.url) data[keys.url] = normaliseUrl(this.getNodeWebhookUrl('default') ?? '');
 				const events = this.getNodeParameter('events', []) as string[];
 				if (!events.length)
 					throw new NodeOperationError(this.getNode(), 'Choose at least one event');
@@ -127,8 +131,6 @@ export class ZyniaTrigger implements INodeType {
 					body: { url: check.url, events, description },
 				});
 				const created = res.body as { id: string; secret: string };
-				const data = this.getWorkflowStaticData('node');
-				const keys = keysFor(this);
 				data[keys.id] = created.id;
 				data[keys.secret] = created.secret;
 				if (keys.url) data[keys.url] = check.url;

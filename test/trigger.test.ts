@@ -162,6 +162,35 @@ describe('test mode (manual) next to production', () => {
 		expect(ctx.staticData).toEqual({});
 	});
 
+	it('delete of a test webhook matches its URL as the gateway stores it', async () => {
+		const ctx = fakeContext({
+			staticData: { ...production, ...test },
+			mode: 'internal',
+			webhookUrl: 'https://N8N.test:443/webhook-test/abc/webhook',
+			answers: [{ statusCode: 204 }],
+		});
+		await hooks.delete.call(ctx as never);
+		expect(ctx.calls[0]).toMatchObject({ url: '/v1/webhooks/wh_test' });
+		expect(ctx.staticData).toEqual(production);
+	});
+
+	// When create throws, n8n deletes the test webhook right away, in 'internal' mode, on the
+	// workflow's live static data (the production keys of an active workflow included).
+	it('a failed test create, then its delete, leaves the production subscription alone', async () => {
+		const staticData = { ...production };
+		const create = fakeContext({
+			params: { events: [] },
+			staticData,
+			mode: 'manual',
+			webhookUrl: URL_TEST,
+		});
+		await expect(hooks.create.call(create as never)).rejects.toThrow(/at least one event/);
+		const del = fakeContext({ staticData, mode: 'internal', webhookUrl: URL_TEST });
+		expect(await hooks.delete.call(del as never)).toBe(true);
+		expect(del.calls).toHaveLength(0);
+		expect(staticData).toEqual(production);
+	});
+
 	it("delete in production (mode 'internal') leaves the test subscription alone", async () => {
 		const ctx = fakeContext({
 			staticData: { ...production, ...test },
