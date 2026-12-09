@@ -49,6 +49,7 @@
 			"dist/credentials/ZyniaApi.credentials.js"
 		],
 		"nodes": [
+			"dist/nodes/Zynia/Zynia.node.js",
 			"dist/nodes/Zynia/ZyniaTrigger.node.js"
 		]
 	},
