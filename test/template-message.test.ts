@@ -108,6 +108,85 @@ describe('named template', () => {
 	});
 });
 
+describe('named template with a URL button', () => {
+	const tpl = (key: string) =>
+		def(
+			[
+				{ type: 'BODY', text: 'Oi {{name}}' },
+				{
+					type: 'BUTTONS',
+					buttons: [{ type: 'URL', text: 'Ver', url: `https://x.test/o/{{${key}}}` }],
+				},
+			],
+			'NAMED',
+		);
+
+	it('sends parameter_name for a named key, as the gateway does', () => {
+		expect(
+			buildTemplateComponents(tpl('order'), { 'body.name': 'Ana', 'button.0.order': 'a b' })[1],
+		).toEqual({
+			type: 'button',
+			sub_type: 'url',
+			index: '0',
+			parameters: [{ type: 'text', parameter_name: 'order', text: 'a%20b' }],
+		});
+	});
+
+	it('leaves parameter_name out for the numeric key Meta uses on URL buttons', () => {
+		expect(buildTemplateComponents(tpl('1'), { 'body.name': 'Ana', 'button.0.1': 'z' })[1]).toEqual(
+			{
+				type: 'button',
+				sub_type: 'url',
+				index: '0',
+				parameters: [{ type: 'text', text: 'z' }],
+			},
+		);
+	});
+
+	it('sends an empty suffix when the value is absent', () => {
+		const url = buildTemplateComponents(tpl('order'), { 'body.name': 'Ana' })[1]!;
+		expect(url.parameters).toEqual([{ type: 'text', parameter_name: 'order', text: '' }]);
+	});
+});
+
+describe('buttons', () => {
+	it('puts a copy-code button at its own index, as a number', () => {
+		const tpl = def([
+			{ type: 'BODY', text: 'Cupom' },
+			{
+				type: 'BUTTONS',
+				buttons: [
+					{ type: 'QUICK_REPLY', text: 'Parar' },
+					{ type: 'URL', text: 'Ver', url: 'https://x.test/{{1}}' },
+					{ type: 'COPY_CODE', example: 'BF10' },
+				],
+			},
+		]);
+		expect(
+			buildTemplateComponents(tpl, { 'button.1.1': 'x', 'button.2.coupon_code': 'BF10' }),
+		).toEqual([
+			{ type: 'button', sub_type: 'url', index: '1', parameters: [{ type: 'text', text: 'x' }] },
+			{
+				type: 'button',
+				sub_type: 'copy_code',
+				index: 2,
+				parameters: [{ type: 'coupon_code', coupon_code: 'BF10' }],
+			},
+		]);
+	});
+
+	it('percent-encodes the URL suffix like the gateway (encodeURIComponent)', () => {
+		const tpl = def([
+			{ type: 'BUTTONS', buttons: [{ type: 'URL', text: 'Ver', url: 'https://x.test/{{1}}' }] },
+		]);
+		const text = (value: string) =>
+			buildTemplateComponents(tpl, { 'button.0.1': value })[0]!.parameters[0]!.text;
+		expect(text("a b/c?d=e&f#g'(*)!~")).toBe("a%20b%2Fc%3Fd%3De%26f%23g'(*)!~");
+		expect(text('ção 🙂')).toBe('%C3%A7%C3%A3o%20%F0%9F%99%82');
+		expect(text('já%20codificado')).toBe('j%C3%A1%2520codificado');
+	});
+});
+
 describe('media header', () => {
 	const tpl = def([
 		{ type: 'HEADER', format: 'IMAGE', example: { header_handle: ['4::x'] } },

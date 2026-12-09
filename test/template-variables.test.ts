@@ -133,6 +133,19 @@ describe('unsupportedReason', () => {
 		expect(unsupportedReason([{ type: 'CAROUSEL', cards: [] }])).toBe('CAROUSEL component');
 		expect(unsupportedReason([{ type: 'BUTTONS', buttons: [{ type: 'OTP' }] }])).toBe('OTP button');
 	});
+
+	it('refuses the OTP button of an authentication template', () => {
+		expect(
+			unsupportedReason([
+				{ type: 'BODY', add_security_recommendation: true },
+				{ type: 'FOOTER', code_expiration_minutes: 10 },
+				{
+					type: 'BUTTONS',
+					buttons: [{ type: 'OTP', otp_type: 'COPY_CODE', text: 'Copiar código' }],
+				},
+			]),
+		).toBe('OTP button');
+	});
 });
 
 describe('fieldKey and fieldLabel', () => {

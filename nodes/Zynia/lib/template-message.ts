@@ -1,7 +1,7 @@
 /**
  * Meta's template send body, from a template definition and the values by key.
  * Same rules as the gateway's buildTemplateMessage
- * (src/contexts/templates/domain/template-message.ts, 2b8cf2bf):
+ * (src/contexts/campaigns/domain/template-message.ts, 2b8cf2bf):
  *   body / header text   { type: 'text', text, parameter_name? }   (parameter_name for NAMED)
  *   media header         { type, [type]: { id } } for digits, { link } otherwise
  *   URL button           { type: 'button', sub_type: 'url', index: '<i>', parameters: [{ type: 'text', text }] }  (percent-encoded)
