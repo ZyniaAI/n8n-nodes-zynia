@@ -20,6 +20,8 @@
 
 **n8n Cloud:** the nodes appear in the node panel after n8n verifies the package. Until then, use a self-hosted instance.
 
+In the node panel, search for **Zynia**: one entry holds both the actions and the trigger. On an empty canvas, **Add first step** lists the trigger.
+
 See the [community nodes installation guide](https://docs.n8n.io/integrations/community-nodes/installation/) for details.
 
 ## Credentials
@@ -57,7 +59,7 @@ Select one or more **Events**. At least one is required. The [table below](#even
 
 ### Test and production subscriptions
 
-**Listen for test event** (the node's test mode) creates its own test subscription, with its own ID and secret. It points to the test URL. The production subscription of an active workflow is not touched, so you can test while the workflow is active. Zynia counts both against the limit below.
+**Listen for test event** (the node's test mode) creates its own test subscription, with its own ID and secret. It points to the test URL, and the node deletes it when the test ends. The production subscription of an active workflow is not touched, so you can test while the workflow is active. Zynia counts both against the limit below.
 
 ### Signature check
 
@@ -242,6 +244,8 @@ A blank value counts as missing, and the node stops with `Missing template varia
 
 **Consent.** Zynia checks the consent of the recipient before it sends a template. If the recipient has not consented, the gateway answers `409 consent_required` and the node shows the reason (see [Errors](#errors)). Register the opt-in in Zynia or with `POST /v1/contacts/consent`.
 
+Zynia finds the contact by the number in **To**, as written. For Brazilian mobile numbers, WhatsApp often keeps the number without the ninth digit (the `wa_id`, also the `from` of an incoming message). Send to that form: with the other one, the contact is not found and the answer is `no_opt_in`.
+
 Output: Meta's answer, as for Send Text.
 
 ### Phone Number › Get Many
@@ -331,21 +335,114 @@ The credential adds the `Authorization: Bearer` header. The full API is describe
 
 ## Example workflows
 
+To use one, copy its JSON and paste it into an empty workflow (Ctrl+V or Cmd+V). Then select your **Zynia API** credential in each Zynia node, and change the texts and URLs to your own.
+
 ### Auto-reply
 
 Zynia Trigger on `messages`, followed by a Zynia node set to **Message › Send Text**. The trigger gets each inbound message. The Zynia node answers the sender: **To** is `{{ $json.entry[0].changes[0].value.messages[0].from }}` and **Phone Number** is set to **By ID** with `{{ $json.entry[0].changes[0].value.metadata.phone_number_id }}`, the number that received the message. The reply is free text, which is allowed because the customer wrote less than 24 hours ago. Use an IF node first if you only want to answer text messages, because the trigger also gets media and other message types.
 
-<!-- workflow JSON: exported in the end-to-end test -->
+```json
+{
+	"name": "Zynia: auto-reply",
+	"nodes": [
+		{
+			"parameters": {
+				"events": ["messages"]
+			},
+			"type": "@zyniatech/n8n-nodes-zynia.zyniaTrigger",
+			"typeVersion": 1,
+			"position": [0, 0],
+			"name": "Zynia Trigger"
+		},
+		{
+			"parameters": {
+				"phoneNumberId": {
+					"__rl": true,
+					"mode": "id",
+					"value": "={{ $json.entry[0].changes[0].value.metadata.phone_number_id }}"
+				},
+				"to": "={{ $json.entry[0].changes[0].value.messages[0].from }}",
+				"text": "Thanks for your message! We will reply soon."
+			},
+			"type": "@zyniatech/n8n-nodes-zynia.zynia",
+			"typeVersion": 1,
+			"position": [220, 0],
+			"name": "Send Text"
+		}
+	],
+	"connections": {
+		"Zynia Trigger": {
+			"main": [
+				[
+					{
+						"node": "Send Text",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		}
+	},
+	"settings": {
+		"executionOrder": "v1"
+	}
+}
+```
 
 ### Lead to CRM
 
 Zynia Trigger on `contact.opted_in`, followed by an **HTTP Request** node that sends the contact to your CRM. The event body has the contact in `data` (for example `data.contact_id` and `data.phone`). Map those fields to the body of the request your CRM expects.
 
-<!-- workflow JSON: exported in the end-to-end test -->
+```json
+{
+	"name": "Zynia: opt-in to CRM",
+	"nodes": [
+		{
+			"parameters": {
+				"events": ["contact.opted_in"]
+			},
+			"type": "@zyniatech/n8n-nodes-zynia.zyniaTrigger",
+			"typeVersion": 1,
+			"position": [0, 0],
+			"name": "Zynia Trigger"
+		},
+		{
+			"parameters": {
+				"method": "POST",
+				"url": "https://crm.example.com/api/leads",
+				"sendBody": true,
+				"specifyBody": "json",
+				"jsonBody": "={{ JSON.stringify({ phone: $json.data.phone, contact_id: $json.data.contact_id, category: $json.data.category, source: 'whatsapp' }) }}",
+				"options": {}
+			},
+			"type": "n8n-nodes-base.httpRequest",
+			"typeVersion": 4.2,
+			"position": [220, 0],
+			"name": "Send to CRM"
+		}
+	],
+	"connections": {
+		"Zynia Trigger": {
+			"main": [
+				[
+					{
+						"node": "Send to CRM",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		}
+	},
+	"settings": {
+		"executionOrder": "v1"
+	}
+}
+```
 
 ## Compatibility
 
-n8n 1.x and 2.x. Node.js 20 or newer.
+Tested with n8n 3.5.4 (the `n8nio/n8n` Docker image, Node.js 26). The package uses version 1 of the community node API (`n8nNodesApiVersion: 1`).
 
 ## License
 

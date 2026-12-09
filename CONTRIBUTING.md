@@ -39,10 +39,10 @@ Review the diff, then run `npm test`. If the event list changed, update `nodes/Z
 Unit tests do not cover n8n itself. Before a release, run the package in a real n8n with a real Zynia account and a test WhatsApp number.
 
 1. Build and pack: `npm run build && npm pack`.
-2. Start n8n in Docker. Open a tunnel (for example `cloudflared`) to the container, and set `WEBHOOK_URL` to the public HTTPS address of the tunnel. Install the `.tgz` into `~/.n8n/nodes` of the container (a volume keeps it).
+2. Start n8n in Docker. Open a tunnel (for example `cloudflared`) to the container, and set `WEBHOOK_URL` to the public HTTPS address of the tunnel. Install the `.tgz` into `~/.n8n/nodes` of the container (a volume keeps it) with `npm install --legacy-peer-deps <file>.tgz`: without the flag, npm also installs the `n8n-workflow` peer, whose native dependencies do not build in the n8n image. Restart the container.
 3. Create a **Zynia API** credential with a **Webhooks only** key and run its test.
 4. **Test mode:** open a workflow with Zynia Trigger, select **Listen for test event** and send a WhatsApp message to the test number. The execution must show the message and `_zynia`.
-5. **Test mode while active:** activate the workflow, then select **Listen for test event** again. In the portal, check under **Developer › Webhooks** that the production subscription is still there.
+5. **Test mode while active:** activate the workflow, then select **Listen for test event** again. A second subscription appears in **Developer › Webhooks**, with the `/webhook-test/` URL. Send a message: it reaches the test and also starts a production execution. When the test ends, only the test subscription is disabled; the production one stays active.
 6. **Activation:** the subscription shows as **Created by the API**. Send a message: an execution starts. Deactivate: the subscription is gone.
 7. **Signature:** send a `POST` to the production webhook URL without `X-Zynia-Signature`. The answer must be `401` and no execution must start.
 8. **Actions with the Webhooks only key:** a Zynia node must fail with "This API key only allows webhooks".
@@ -51,7 +51,7 @@ Unit tests do not cover n8n itself. Before a release, run the package in a real 
    - Send Template with positional variables, with named variables, and with an image header;
    - Phone Number › Get Many and Template › Get Many;
    - a template to a contact without consent, which must fail with `409 consent_required`.
-10. Export the example workflows from n8n and put their JSON in the README (the places marked with `<!-- workflow JSON: exported in the end-to-end test -->`).
+10. Import the example workflows of the README into n8n and check that they open without errors. If a node changed, export them again and update the README.
 11. Clean up: remove the container and the volume. In the portal, check that no active subscription created by the API remains.
 
 ## Release
