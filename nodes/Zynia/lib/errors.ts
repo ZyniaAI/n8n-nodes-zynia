@@ -59,11 +59,22 @@ const KNOWN: Record<string, Failure> = {
 	},
 	webhook_not_found: { message: 'Webhook subscription not found' },
 	invalid_request: { message: 'Invalid request' },
+	// Answers outside the GatewayError shape: `{ "error": "not_found" }` for an unknown route.
+	not_found: {
+		message: 'Route not found',
+		description: 'Check the gateway URL in the credential.',
+	},
+	internal_error: {
+		message: 'Zynia had an internal error',
+		description: 'Try again shortly.',
+	},
 };
 
 export function describeFailure(status: number, body: unknown, headers: Obj = {}): Failure {
-	const error = obj(obj(body).error);
-	const code = error.code;
+	const raw = obj(body).error;
+	const error = obj(raw);
+	// Some gateway answers carry a bare string: `{ "error": "not_found" }`.
+	const code = typeof raw === 'string' && raw ? raw : error.code;
 
 	if (typeof code === 'number') {
 		const failure: Failure = {
@@ -92,9 +103,10 @@ export function describeFailure(status: number, body: unknown, headers: Obj = {}
 
 	if (key === 'rate_limited') {
 		const wait = text(headers['retry-after']);
+		const advice = `${wait ? `Try again in ${wait} seconds` : 'Try again shortly'}, or turn on Retry On Fail with an Idempotency Key.`;
 		return {
-			message: 'The phone number is sending at its limit',
-			description: `${wait ? `Try again in ${wait} seconds` : 'Try again shortly'}, or turn on Retry On Fail with an Idempotency Key.`,
+			message: 'Rate limit reached',
+			description: gatewayMessage ? `${gatewayMessage} ${advice}` : advice,
 		};
 	}
 
