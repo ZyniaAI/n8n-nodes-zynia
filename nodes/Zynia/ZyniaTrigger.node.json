@@ -1,0 +1,12 @@
+{
+	"node": "@zyniatech/n8n-nodes-zynia.zyniaTrigger",
+	"nodeVersion": "1.0",
+	"codexVersion": "1.0",
+	"categories": ["Communication"],
+	"resources": {
+		"credentialDocumentation": [
+			{ "url": "https://github.com/ZyniaAI/n8n-nodes-zynia#credentials" }
+		],
+		"primaryDocumentation": [{ "url": "https://github.com/ZyniaAI/n8n-nodes-zynia#zynia-trigger" }]
+	}
+}
