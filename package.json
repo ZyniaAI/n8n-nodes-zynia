@@ -48,7 +48,9 @@
 		"credentials": [
 			"dist/credentials/ZyniaApi.credentials.js"
 		],
-		"nodes": []
+		"nodes": [
+			"dist/nodes/Zynia/ZyniaTrigger.node.js"
+		]
 	},
 	"devDependencies": {
 		"@n8n/node-cli": "1.5.4",
