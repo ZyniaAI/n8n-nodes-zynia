@@ -30,7 +30,7 @@ The nodes use the **Zynia API** credential.
 
 1. In Zynia, open **Developer › API keys**, enter a name and select **Generate API key**.
 2. Choose the access of the key. In the portal the options are **Full access** and **Webhooks only (n8n, Make, Zapier)**:
-   - **Webhooks only** is enough for Zynia Trigger. It can only create, list and delete webhooks.
+   - **Webhooks only** is enough for Zynia Trigger. It can only create, list, read and delete webhooks, and fetch event samples.
    - **Full access** is needed by the Zynia node, because it sends messages and reads numbers and templates. A key with **Webhooks only** access gets the scope error described under [Errors](#errors).
 3. Copy the key. Zynia shows it only once.
 4. In n8n, create a **Zynia API** credential and paste the key.
@@ -55,11 +55,11 @@ Select one or more **Events**. At least one is required. The [table below](#even
 - **Activate:** the node creates a webhook subscription with `POST /v1/webhooks`. It sends the n8n webhook URL, the events and the description `n8n: <workflow name>` (cut to 100 characters). Zynia returns a signing secret, and n8n stores it with the workflow.
 - The subscription shows in **Developer › Webhooks** with the label **Created by the API** and the name of the API key. In the portal you can only disable it. Change events and URL in n8n.
 - If a subscription stored by the workflow no longer matches the events or the URL of the node when you activate it, the node deletes it and creates a new one.
-- **Deactivate:** the node deletes the subscription. If it is already gone (404), or the API key was revoked (401, 403), the node ignores that and finishes deactivating. The workflow does not stay stuck.
+- **Deactivate:** the node deletes the subscription (the portal then shows it as disabled, with its deliveries). If it is already gone (404), or the API key was revoked (401, 403), the node ignores that and finishes deactivating. The workflow does not stay stuck.
 
 ### Test and production subscriptions
 
-**Listen for test event** (the node's test mode) creates its own test subscription, with its own ID and secret. It points to the test URL, and the node deletes it when the test ends. The production subscription of an active workflow is not touched, so you can test while the workflow is active. Zynia counts both against the limit below.
+**Listen for test event** (the node's test mode) creates its own test subscription, with its own ID and secret. It points to the test URL, and the node deletes it when the test ends (the portal then shows it as disabled). The production subscription of an active workflow is not touched, so you can test while the workflow is active. Zynia counts both against the limit below.
 
 ### Signature check
 
@@ -190,7 +190,7 @@ The answer is `{ "data": [ ... ] }`. The sample is fixed and never contains your
 
 ## Zynia
 
-Use the Zynia node to send messages and read data. It needs an API key with **Full access**. Each operation runs once per input item. The node can also be used as a tool by an AI Agent.
+Use the Zynia node to send messages and read data. It needs an API key with **Full access**. Each operation runs once per input item. The node can also be used as a tool by an AI Agent; on n8n versions that ask for it, set `N8N_COMMUNITY_PACKAGES_ALLOW_TOOL_USAGE=true`.
 
 The **Phone Number** parameter (where it exists) has two modes: **From List** shows the numbers of the API key, and **By ID** takes the phone number ID (digits only).
 
@@ -315,7 +315,7 @@ When Zynia or Meta refuse a request, the node stops with a short message and, wh
 | WhatsApp error `<code>`: `<message>`                                 | Meta refused the request. The description has Meta's message for the user, when there is one.                                                                                                                                                                         |
 | Zynia API error (HTTP `<status>`, `<code>`)                          | Any other answer. The description has the gateway's message, when there is one.                                                                                                                                                                                       |
 
-Other messages come from the nodes themselves: `Choose at least one event`, `n8n must be reachable at a public HTTPS URL`, `The recipient phone number has no digits`, `Components (JSON) must be a JSON array`, `Template <name> (<language>) was not found`, `Template not supported by this node (...)` and `Missing template variables: ...`.
+Other messages come from the nodes themselves: `Choose at least one event`, `n8n must be reachable at a public HTTPS URL`, `The recipient phone number has no digits`, `Components (JSON) must be a JSON array`, `Template <name> (<language>) was not found`, `Template not supported by this node (...)`, `Missing template variables: ...`, `Phone number <id> is not one of this API key's numbers` and `Unsupported operation: ...`.
 
 ### Retry On Fail and Idempotency Key
 
@@ -356,6 +356,8 @@ Zynia Trigger on `messages`, followed by a Zynia node set to **Message › Send 
 		},
 		{
 			"parameters": {
+				"resource": "message",
+				"operation": "sendText",
 				"phoneNumberId": {
 					"__rl": true,
 					"mode": "id",
@@ -442,7 +444,7 @@ Zynia Trigger on `contact.opted_in`, followed by an **HTTP Request** node that s
 
 ## Compatibility
 
-Tested with n8n 3.5.4 (the `n8nio/n8n` Docker image, Node.js 26). The package uses version 1 of the community node API (`n8nNodesApiVersion: 1`).
+Tested with n8n 3.5.4 (the `n8nio/n8n` Docker image, Node.js 26). The package uses version 1 of the community node API (`n8nNodesApiVersion: 1`). Earlier n8n versions are untested.
 
 ## License
 

@@ -2,7 +2,7 @@
 
 ## Setup
 
-You need Node.js 20 or newer (CI uses Node 24) and npm.
+You need Node.js 22.22 or newer (CI uses Node 24) and npm.
 
 ```bash
 npm ci
@@ -43,7 +43,7 @@ Unit tests do not cover n8n itself. Before a release, run the package in a real 
 3. Create a **Zynia API** credential with a **Webhooks only** key and run its test.
 4. **Test mode:** open a workflow with Zynia Trigger, select **Listen for test event** and send a WhatsApp message to the test number. The execution must show the message and `_zynia`.
 5. **Test mode while active:** activate the workflow, then select **Listen for test event** again. A second subscription appears in **Developer › Webhooks**, with the `/webhook-test/` URL. Send a message: it reaches the test and also starts a production execution. When the test ends, only the test subscription is disabled; the production one stays active.
-6. **Activation:** the subscription shows as **Created by the API**. Send a message: an execution starts. Deactivate: the subscription is gone.
+6. **Activation:** the subscription shows as **Created by the API**. Send a message: an execution starts. Deactivate: the subscription shows as disabled.
 7. **Signature:** send a `POST` to the production webhook URL without `X-Zynia-Signature`. The answer must be `401` and no execution must start.
 8. **Actions with the Webhooks only key:** a Zynia node must fail with "This API key only allows webhooks".
 9. **Actions with Full access:** change the credential to a **Full access** key and run:
@@ -61,7 +61,7 @@ Releases go through a pull request, because `main` is protected. Do not run `npm
 1. Create the branch `release/<version>`.
 2. Set `version` in `package.json` and change the heading of the version in `CHANGELOG.md` to the version and the date.
 3. Open the pull request and merge it after CI passes.
-4. Tag the commit on `main` with the bare version (no `v`), for example `0.1.0`, and push the tag.
+4. Update `main` (`git switch main && git pull`), tag its merge commit with the bare version (no `v`), for example `0.1.0`, and push the tag.
 
 The tag starts `.github/workflows/publish.yml` (tags that match `*.*.*`). The job:
 
