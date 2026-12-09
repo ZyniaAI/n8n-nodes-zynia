@@ -53,7 +53,7 @@ Select one or more **Events**. At least one is required. The [table below](#even
 ### Activate and deactivate
 
 - **Activate:** the node creates a webhook subscription with `POST /v1/webhooks`. It sends the n8n webhook URL, the events and the description `n8n: <workflow name>` (cut to 100 characters). Zynia returns a signing secret, and n8n stores it with the workflow.
-- The subscription shows in **Developer › Webhooks** with the label **Created by the API** and the name of the API key. In the portal you can only disable it. Change events and URL in n8n.
+- The subscription shows in **Developer › Webhooks** with the label **Created by the API** and the name of the API key. In the portal you can only disable it. Change events and URL in n8n. If you disable it while the workflow is active, events stop: deactivate and activate the workflow to create a new one.
 - If a subscription stored by the workflow no longer matches the events or the URL of the node when you activate it, the node deletes it and creates a new one.
 - **Deactivate:** the node deletes the subscription (the portal then shows it as disabled, with its deliveries). If it is already gone (404), or the API key was revoked (401, 403), the node ignores that and finishes deactivating. The workflow does not stay stuck.
 
@@ -180,6 +180,7 @@ The answer is `{ "data": [ ... ] }`. The sample is fixed and never contains your
 ### Limits and requirements
 
 - A company can have at most 50 webhook subscriptions created by the API. This does not count the webhooks you add in the portal. When the limit is reached, activation fails with the message "Your company already has 50 webhook subscriptions created by the API". Deactivate unused workflows, or disable unused subscriptions in **Developer › Webhooks**.
+- If the node cannot delete a subscription (Zynia unreachable, or n8n stopped during a test), the subscription stays active and counts toward that limit. Disable it in **Developer › Webhooks**.
 - **Key rotation:** when you rotate the API key in Zynia, update the credential in n8n with the new key and activate the workflow again. Until then, the node cannot manage its subscription and the activation fails with "This API key was rotated".
 - **Public HTTPS URL:** Zynia delivers only to a public HTTPS URL. Set the `WEBHOOK_URL` environment variable of n8n to the public address of your instance, or start n8n behind a tunnel. Before it creates a subscription, the node checks the URL like the gateway does, and refuses it when:
   - it is not `https`;
@@ -243,6 +244,8 @@ A blank value counts as missing, and the node stops with `Missing template varia
 **Components (JSON).** Meta's template `components`, sent as they are instead of the Variables fields. Use it for templates the node cannot fill: location headers, carousels and other button types. For those templates the Variables area shows a notice, and the node refuses to send without this option. The value can be a JSON string or an expression that returns an array. An empty value or `[]` means not set. Anything else that is not a JSON array is an error.
 
 **Consent.** Zynia checks the consent of the recipient before it sends a template. If the recipient has not consented, the gateway answers `409 consent_required` and the node shows the reason (see [Errors](#errors)). Register the opt-in in Zynia or with `POST /v1/contacts/consent`.
+
+**Template lookups.** To fill the variables, the node reads the template from Meta through Zynia. Zynia allows 30 of these reads per minute per API key, shared with Template › Get Many and the lists in the editor. The node keeps each template for 5 minutes, so a change to a template can take up to 5 minutes to show. With Components (JSON) set, the node does not read the template.
 
 Zynia finds the contact by the number in **To**, as written. For Brazilian mobile numbers, WhatsApp often keeps the number without the ninth digit (the `wa_id`, also the `from` of an incoming message). Send to that form: with the other one, the contact is not found and the answer is `no_opt_in`.
 
@@ -311,11 +314,12 @@ When Zynia or Meta refuse a request, the node stops with a short message and, wh
 | Route not found                                                      | Check the Base URL in the credential.                                                                                                                                                                                                                                 |
 | Zynia had an internal error                                          | Try again shortly.                                                                                                                                                                                                                                                    |
 | The recipient has not consented to this template                     | `409 consent_required`. The description gives the reason: the contact opted out, there is no opt-in on record, or the opt-in was declared but not confirmed (marketing needs a confirmed one). If the template is not in the catalog yet, it is treated as marketing. |
+| Meta's call limit for this WhatsApp Business Account is reached      | `429 meta_rate_limited`: Meta holds the account's template calls for up to an hour. Try again after the seconds in the description. Retry On Fail will not outlast it.                                                                                                |
 | Rate limit reached                                                   | Try again after the number of seconds in the description, or turn on Retry On Fail with an Idempotency Key.                                                                                                                                                           |
 | WhatsApp error `<code>`: `<message>`                                 | Meta refused the request. The description has Meta's message for the user, when there is one.                                                                                                                                                                         |
 | Zynia API error (HTTP `<status>`, `<code>`)                          | Any other answer. The description has the gateway's message, when there is one.                                                                                                                                                                                       |
 
-Other messages come from the nodes themselves: `Choose at least one event`, `n8n must be reachable at a public HTTPS URL`, `The recipient phone number has no digits`, `Components (JSON) must be a JSON array`, `Template <name> (<language>) was not found`, `Template not supported by this node (...)`, `Missing template variables: ...`, `Phone number <id> is not one of this API key's numbers` and `Unsupported operation: ...`.
+Other messages come from the nodes themselves: `Choose at least one event`, `n8n must be reachable at a public HTTPS URL` and the other URL refusals listed under [Limits and requirements](#limits-and-requirements), `The recipient phone number has no digits`, `Components (JSON) must be a JSON array`, `Template <name> (<language>) was not found`, `Template not supported by this node (...)`, `Missing template variables: ...`, `Phone number <id> is not one of this API key's numbers` and `Unsupported operation: ...`.
 
 ### Retry On Fail and Idempotency Key
 
