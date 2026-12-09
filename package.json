@@ -1,0 +1,62 @@
+{
+	"name": "@zyniatech/n8n-nodes-zynia",
+	"version": "0.1.0",
+	"description": "n8n nodes for Zynia: a WhatsApp Business API trigger (REST hooks) and actions to send text and template messages",
+	"license": "MIT",
+	"homepage": "https://github.com/ZyniaAI/n8n-nodes-zynia#readme",
+	"keywords": [
+		"n8n-community-node-package",
+		"n8n",
+		"zynia",
+		"whatsapp",
+		"whatsapp-business"
+	],
+	"author": {
+		"name": "Zynia",
+		"email": "dev@zynia.io"
+	},
+	"repository": {
+		"type": "git",
+		"url": "https://github.com/ZyniaAI/n8n-nodes-zynia.git"
+	},
+	"publishConfig": {
+		"access": "public"
+	},
+	"scripts": {
+		"build": "n8n-node build",
+		"build:watch": "tsc --watch",
+		"dev": "n8n-node dev",
+		"lint": "n8n-node lint",
+		"lint:fix": "n8n-node lint --fix",
+		"format": "prettier --write .",
+		"typecheck": "tsc --noEmit -p tsconfig.test.json",
+		"test": "vitest run",
+		"contract": "node scripts/fetch-contract.mjs",
+		"scan": "scan-community-package .",
+		"release": "n8n-node release",
+		"prepublishOnly": "n8n-node prerelease"
+	},
+	"files": [
+		"dist"
+	],
+	"n8n": {
+		"n8nNodesApiVersion": 1,
+		"strict": true,
+		"credentials": [],
+		"nodes": []
+	},
+	"devDependencies": {
+		"@n8n/node-cli": "1.5.4",
+		"@n8n/scan-community-package": "1.6.0",
+		"@types/node": "^22.10.0",
+		"eslint": "9.32.0",
+		"n8n-workflow": "3.5.2",
+		"prettier": "3.6.2",
+		"release-it": "^21.1.0",
+		"typescript": "5.9.2",
+		"vitest": "^3.2.4"
+	},
+	"peerDependencies": {
+		"n8n-workflow": "*"
+	}
+}
