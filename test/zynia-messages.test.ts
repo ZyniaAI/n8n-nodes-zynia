@@ -1,9 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NodeApiError, NodeOperationError } from 'n8n-workflow';
+import { clearTemplateCache, TEMPLATE_CACHE_TTL_MS } from '../nodes/Zynia/api';
 import { Zynia } from '../nodes/Zynia/Zynia.node';
 import { fakeContext, rl } from './helpers/context';
 
 const node = new Zynia();
+beforeEach(() => clearTemplateCache());
 const SENT = {
 	messaging_product: 'whatsapp',
 	contacts: [{ wa_id: '5511999990000' }],
@@ -343,6 +345,82 @@ describe('Message › Send Template', () => {
 			'POST /v1/phone-numbers/pn1/messages',
 			'POST /v1/phone-numbers/pn1/messages',
 		]);
+	});
+
+	describe('template cache across executions', () => {
+		const BODY = TEMPLATE([{ type: 'BODY', text: 'Oi {{1}}' }]);
+		const gets = (ctx: { calls: Array<Record<string, unknown>> }) =>
+			ctx.calls.filter((c) => String(c.url).endsWith('/message_templates')).length;
+		const run = (
+			answers: Array<{ statusCode: number; body: unknown }>,
+			credentials?: Record<string, unknown>,
+		) => {
+			const ctx = fakeContext({ params: params(), answers, credentials });
+			return node.execute.call(ctx as never).then(() => ctx);
+		};
+		const first = () => [
+			{ statusCode: 200, body: PHONES },
+			{ statusCode: 200, body: BODY },
+			{ statusCode: 200, body: SENT },
+		];
+		const cached = () => [
+			{ statusCode: 200, body: PHONES },
+			{ statusCode: 200, body: SENT },
+		];
+
+		afterEach(() => vi.useRealTimers());
+
+		it('asks Meta once for two executions with the same credentials', async () => {
+			expect(gets(await run(first()))).toBe(1);
+			expect(gets(await run(cached()))).toBe(0);
+		});
+
+		it('keeps the cache apart per API key', async () => {
+			expect(gets(await run(first()))).toBe(1);
+			const other = { apiKey: 'zgw_other', baseUrl: 'https://gw.test/' };
+			expect(gets(await run(first(), other))).toBe(1);
+			expect(gets(await run(cached()))).toBe(0);
+		});
+
+		it('keeps the cache apart per gateway', async () => {
+			expect(gets(await run(first()))).toBe(1);
+			const other = { apiKey: 'zgw_test', baseUrl: 'https://other.test/' };
+			expect(gets(await run(first(), other))).toBe(1);
+		});
+
+		it('asks again after the TTL', async () => {
+			vi.useFakeTimers();
+			vi.setSystemTime(new Date('2026-12-09T10:00:00Z'));
+			expect(gets(await run(first()))).toBe(1);
+			vi.setSystemTime(Date.now() + TEMPLATE_CACHE_TTL_MS - 1);
+			expect(gets(await run(cached()))).toBe(0);
+			vi.setSystemTime(Date.now() + 2);
+			expect(gets(await run(first()))).toBe(1);
+		});
+
+		it('does not cache a template that was not found', async () => {
+			const missing = fakeContext({
+				params: params(),
+				answers: [
+					{ statusCode: 200, body: PHONES },
+					{ statusCode: 200, body: { data: [] } },
+				],
+			});
+			await expect(node.execute.call(missing as never)).rejects.toThrow(/was not found/);
+			expect(gets(await run(first()))).toBe(1);
+		});
+
+		it('does not cache a failed lookup', async () => {
+			const failed = fakeContext({
+				params: params(),
+				answers: [
+					{ statusCode: 200, body: PHONES },
+					{ statusCode: 429, body: { error: { code: 'meta_rate_limited' } } },
+				],
+			});
+			await expect(node.execute.call(failed as never)).rejects.toThrow();
+			expect(gets(await run(first()))).toBe(1);
+		});
 	});
 
 	it('does not remember a failed lookup', async () => {

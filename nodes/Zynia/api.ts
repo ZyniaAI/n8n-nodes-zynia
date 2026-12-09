@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import type { IDataObject, IExecuteFunctions, ILoadOptionsFunctions } from 'n8n-workflow';
 import type { TemplateDefinition } from './lib/template-message';
 import { zyniaRequest, type ZyniaResponse } from './transport';
@@ -78,6 +79,37 @@ export function parseTemplateValue(value: string): { name: string; language: str
 		: { name: value, language: '' };
 }
 
+/** How long a found template definition is reused across executions. */
+export const TEMPLATE_CACHE_TTL_MS = 5 * 60_000;
+const TEMPLATE_CACHE_MAX = 500;
+const templateCache = new Map<string, { at: number; template: TemplateDefinition }>();
+
+export function clearTemplateCache(): void {
+	templateCache.clear();
+}
+
+/**
+ * The cache key. It starts with a hash of the gateway and the API key, so another credential
+ * cannot read a cached template by naming the same WABA.
+ */
+async function templateCacheKey(
+	this: Context,
+	wabaId: string,
+	name: string,
+	language: string,
+): Promise<string> {
+	const credentials = await this.getCredentials('zyniaApi');
+	const who = createHash('sha256')
+		.update(`${String(credentials.baseUrl ?? '')}|${String(credentials.apiKey ?? '')}`)
+		.digest('hex');
+	return `${who}|${wabaId}|${name}|${language}`;
+}
+
+/**
+ * The template with its components. A hit is reused for TEMPLATE_CACHE_TTL_MS across
+ * executions (a workflow with one item per run would otherwise cost one call to Meta's
+ * rate-limited management API per send); a template that is not found or a failure is not cached.
+ */
 export async function findTemplate(
 	this: Context,
 	wabaId: string,
@@ -85,6 +117,10 @@ export async function findTemplate(
 	language: string,
 	itemIndex?: number,
 ): Promise<TemplateDefinition | undefined> {
+	const key = await templateCacheKey.call(this, wabaId, name, language);
+	const cached = templateCache.get(key);
+	if (cached && Date.now() - cached.at < TEMPLATE_CACHE_TTL_MS) return cached.template;
+
 	const list = await listTemplates.call(
 		this,
 		wabaId,
@@ -93,5 +129,9 @@ export async function findTemplate(
 		itemIndex,
 	);
 	const hit = list.find((t) => t.name === name && t.language === language);
-	return hit ? (hit as unknown as TemplateDefinition) : undefined;
+	if (!hit) return undefined;
+	const template = hit as unknown as TemplateDefinition;
+	if (templateCache.size >= TEMPLATE_CACHE_MAX) templateCache.clear();
+	templateCache.set(key, { at: Date.now(), template });
+	return template;
 }
