@@ -1,6 +1,7 @@
 import { createHmac } from 'crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { ZyniaTrigger } from '../nodes/Zynia/ZyniaTrigger.node';
+import { NodeOperationError } from 'n8n-workflow';
 import { fakeContext } from './helpers/context';
 
 const trigger = new ZyniaTrigger();
@@ -40,6 +41,39 @@ describe('checkExists', () => {
 		expect(ctx.staticData).toEqual({});
 	});
 
+	it('compares URLs as the gateway stores them (host case, default port)', async () => {
+		const ctx = fakeContext({
+			params: { events: ['messages'] },
+			webhookUrl: 'https://N8N.test:443/webhook/abc/webhook',
+			staticData: { webhookId: 'wh_1', webhookSecret: 's' },
+			answers: [{ statusCode: 200, body: { id: 'wh_1', url: URL_NOW, events: ['messages'] } }],
+		});
+		expect(await hooks.checkExists.call(ctx as never)).toBe(true);
+		expect(ctx.calls).toHaveLength(1);
+	});
+
+	it('drops a subscription whose URL changed, in the same mode', async () => {
+		const ctx = fakeContext({
+			params: { events: ['messages'] },
+			staticData: { testWebhookId: 'wh_t', testWebhookSecret: 'ts' },
+			mode: 'manual',
+			answers: [
+				{
+					statusCode: 200,
+					body: {
+						id: 'wh_t',
+						url: 'https://old.test/webhook-test/x/webhook',
+						events: ['messages'],
+					},
+				},
+				{ statusCode: 204 },
+			],
+		});
+		expect(await hooks.checkExists.call(ctx as never)).toBe(false);
+		expect(ctx.calls[1]).toMatchObject({ method: 'DELETE', url: '/v1/webhooks/wh_t' });
+		expect(ctx.staticData).toEqual({});
+	});
+
 	it('is false on 404 and forgets the id', async () => {
 		const ctx = fakeContext({
 			params: { events: ['messages'] },
@@ -48,6 +82,59 @@ describe('checkExists', () => {
 		});
 		expect(await hooks.checkExists.call(ctx as never)).toBe(false);
 		expect(ctx.staticData).toEqual({});
+	});
+});
+
+describe('test mode (manual) next to production', () => {
+	const production = { webhookId: 'wh_prod', webhookSecret: 'prod_secret' };
+
+	it('checkExists leaves the production subscription alone', async () => {
+		const ctx = fakeContext({
+			params: { events: ['messages'] },
+			staticData: { ...production },
+			mode: 'manual',
+		});
+		expect(await hooks.checkExists.call(ctx as never)).toBe(false);
+		expect(ctx.calls).toHaveLength(0);
+		expect(ctx.staticData).toEqual(production);
+	});
+
+	it('create keeps its own id and secret', async () => {
+		const ctx = fakeContext({
+			params: { events: ['messages'] },
+			staticData: { ...production },
+			mode: 'manual',
+			answers: [{ statusCode: 201, body: { id: 'wh_test', secret: 'test_secret' } }],
+		});
+		expect(await hooks.create.call(ctx as never)).toBe(true);
+		expect(ctx.staticData).toEqual({
+			...production,
+			testWebhookId: 'wh_test',
+			testWebhookSecret: 'test_secret',
+		});
+	});
+
+	it('delete removes only the test subscription', async () => {
+		const ctx = fakeContext({
+			staticData: { ...production, testWebhookId: 'wh_test', testWebhookSecret: 'test_secret' },
+			mode: 'manual',
+			answers: [{ statusCode: 204 }],
+		});
+		expect(await hooks.delete.call(ctx as never)).toBe(true);
+		expect(ctx.calls).toHaveLength(1);
+		expect(ctx.calls[0]).toMatchObject({ method: 'DELETE', url: '/v1/webhooks/wh_test' });
+		expect(ctx.staticData).toEqual(production);
+	});
+
+	it('delete in production leaves the test subscription alone', async () => {
+		const test = { testWebhookId: 'wh_test', testWebhookSecret: 'test_secret' };
+		const ctx = fakeContext({
+			staticData: { ...production, ...test },
+			answers: [{ statusCode: 204 }],
+		});
+		await hooks.delete.call(ctx as never);
+		expect(ctx.calls[0]).toMatchObject({ url: '/v1/webhooks/wh_prod' });
+		expect(ctx.staticData).toEqual(test);
 	});
 });
 
@@ -79,6 +166,33 @@ describe('create', () => {
 		expect(ctx.calls).toHaveLength(0);
 	});
 
+	it.each([
+		['port', 'https://n8n.test:5678/webhook/abc/webhook', /HTTPS on port 443/],
+		['credentials', 'https://user:pw@n8n.test/webhook/abc/webhook', /username or password/],
+		['private', 'https://192.168.0.10/webhook/abc/webhook', /public HTTPS URL/],
+		['invalid', 'not a url', /public HTTPS URL/],
+	])(
+		'explains a URL the gateway would refuse (%s), before calling it',
+		async (_l, url, message) => {
+			const ctx = fakeContext({ params: { events: ['messages'] }, webhookUrl: url });
+			const error = await hooks.create.call(ctx as never).catch((e: unknown) => e);
+			expect(error).toBeInstanceOf(NodeOperationError);
+			expect((error as NodeOperationError).message).toMatch(message);
+			expect((error as NodeOperationError).description).toMatch(/WEBHOOK_URL|tunnel/);
+			expect(ctx.calls).toHaveLength(0);
+		},
+	);
+
+	it('subscribes the URL the way the gateway stores it', async () => {
+		const ctx = fakeContext({
+			params: { events: ['messages'] },
+			webhookUrl: 'https://N8N.test:443/webhook/abc/webhook',
+			answers: [{ statusCode: 201, body: { id: 'wh_9', secret: 's' } }],
+		});
+		await hooks.create.call(ctx as never);
+		expect((ctx.calls[0]!.body as { url: string }).url).toBe(URL_NOW);
+	});
+
 	it('refuses an empty event list', async () => {
 		const ctx = fakeContext({ params: { events: [] } });
 		await expect(hooks.create.call(ctx as never)).rejects.toThrow(/at least one event/);
@@ -86,8 +200,8 @@ describe('create', () => {
 });
 
 describe('delete', () => {
-	it('unsubscribes, tolerates 404 and clears the static data', async () => {
-		for (const statusCode of [204, 404]) {
+	it('unsubscribes, treats 404 and a revoked key (401, 403) as gone, and clears the static data', async () => {
+		for (const statusCode of [204, 404, 401, 403]) {
 			const ctx = fakeContext({
 				staticData: { webhookId: 'wh_1', webhookSecret: 's' },
 				answers: [{ statusCode }],
@@ -102,9 +216,19 @@ describe('delete', () => {
 describe('webhook', () => {
 	const SECRET = 'whsec_abc';
 	const body = { object: 'whatsapp_business_account', entry: [{ id: '1', changes: [] }] };
-	const raw = JSON.stringify(body);
+	// What Meta/the gateway really sent: other key order and whitespace than JSON.stringify(body).
+	const raw =
+		'{ "entry": [ {"changes": [], "id": "1"} ],\n  "object": "whatsapp_business_account" }';
 
-	const delivery = (signature: string | undefined, secret = SECRET) => {
+	const delivery = (
+		signature: string | undefined,
+		secret = SECRET,
+		extra: {
+			mode?: 'manual' | 'trigger';
+			rawBody?: Buffer | undefined;
+			staticData?: Record<string, unknown>;
+		} = {},
+	) => {
 		const response = { status: vi.fn().mockReturnThis(), json: vi.fn().mockReturnThis() };
 		const headers: Record<string, string> = {
 			'x-zynia-event-id': 'evt_1',
@@ -113,9 +237,14 @@ describe('webhook', () => {
 			'x-zynia-attempt': '1',
 		};
 		if (signature) headers['x-zynia-signature'] = signature;
+		const rawBody = 'rawBody' in extra ? extra.rawBody : Buffer.from(raw);
 		const ctx = {
-			...fakeContext({ staticData: secret ? { webhookId: 'wh_1', webhookSecret: secret } : {} }),
-			getRequestObject: () => ({ rawBody: Buffer.from(raw), readRawBody: vi.fn() }),
+			...fakeContext({
+				mode: extra.mode,
+				staticData:
+					extra.staticData ?? (secret ? { webhookId: 'wh_1', webhookSecret: secret } : {}),
+			}),
+			getRequestObject: () => ({ rawBody, readRawBody: vi.fn() }),
 			getResponseObject: () => response,
 			getHeaderData: () => headers,
 			getBodyData: () => body,
@@ -123,10 +252,11 @@ describe('webhook', () => {
 		return { ctx, response };
 	};
 	const now = () => Math.floor(Date.now() / 1000);
-	const sign = (t: number) =>
-		`t=${t},v1=${createHmac('sha256', SECRET).update(`${t}.${raw}`).digest('hex')}`;
+	const sign = (t: number, secret = SECRET, payload = raw) =>
+		`t=${t},v1=${createHmac('sha256', secret).update(`${t}.${payload}`).digest('hex')}`;
 
-	it('emits the body as it came, plus _zynia', async () => {
+	it('emits the body as it came, plus _zynia, checking the signature over the raw bytes', async () => {
+		expect(raw).not.toBe(JSON.stringify(body));
 		const { ctx } = delivery(sign(now()));
 		const out = await trigger.webhook.call(ctx as never);
 		expect(out.workflowData).toEqual([
@@ -144,6 +274,33 @@ describe('webhook', () => {
 				},
 			],
 		]);
+	});
+
+	it('refuses a signature computed over the re-serialised body', async () => {
+		const { ctx, response } = delivery(sign(now(), SECRET, JSON.stringify(body)));
+		expect(await trigger.webhook.call(ctx as never)).toEqual({ noWebhookResponse: true });
+		expect(response.status).toHaveBeenCalledWith(401);
+	});
+
+	it('answers 401, not 500, when the request has no raw body', async () => {
+		const { ctx, response } = delivery(sign(now()), SECRET, { rawBody: undefined });
+		expect(await trigger.webhook.call(ctx as never)).toEqual({ noWebhookResponse: true });
+		expect(response.status).toHaveBeenCalledWith(401);
+	});
+
+	it('in test mode verifies with the test secret, not the production one', async () => {
+		const staticData = {
+			webhookId: 'wh_prod',
+			webhookSecret: 'prod_secret',
+			testWebhookId: 'wh_test',
+			testWebhookSecret: SECRET,
+		};
+		const ok = delivery(sign(now()), SECRET, { mode: 'manual', staticData });
+		expect((await trigger.webhook.call(ok.ctx as never)).workflowData).toBeDefined();
+
+		const wrong = delivery(sign(now(), 'prod_secret'), SECRET, { mode: 'manual', staticData });
+		expect(await trigger.webhook.call(wrong.ctx as never)).toEqual({ noWebhookResponse: true });
+		expect(wrong.response.status).toHaveBeenCalledWith(401);
 	});
 
 	it.each([
