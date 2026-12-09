@@ -20,7 +20,7 @@ export interface FakeOptions {
 	continueOnFail?: boolean;
 	credentials?: Record<string, unknown>;
 	/** n8n's execution mode; hooks run in 'manual' while the user listens for a test event. */
-	mode?: 'manual' | 'trigger' | 'webhook';
+	mode?: 'manual' | 'trigger' | 'webhook' | 'internal';
 }
 
 const NODE = {
