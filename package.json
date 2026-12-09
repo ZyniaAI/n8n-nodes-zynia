@@ -32,7 +32,7 @@
 		"typecheck": "tsc --noEmit -p tsconfig.test.json",
 		"test": "vitest run",
 		"contract": "node scripts/fetch-contract.mjs",
-		"scan": "scan-community-package .",
+		"scan": "npx -y @n8n/scan-community-package@1.6.0 .",
 		"release": "n8n-node release",
 		"prepublishOnly": "n8n-node prerelease"
 	},
@@ -47,7 +47,6 @@
 	},
 	"devDependencies": {
 		"@n8n/node-cli": "1.5.4",
-		"@n8n/scan-community-package": "1.6.0",
 		"@types/node": "^22.10.0",
 		"eslint": "9.32.0",
 		"n8n-workflow": "3.5.2",
