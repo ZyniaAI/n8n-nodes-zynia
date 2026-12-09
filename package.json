@@ -1,6 +1,6 @@
 {
 	"name": "@zyniatech/n8n-nodes-zynia",
-	"version": "0.1.0",
+	"version": "0.1.1",
 	"description": "n8n nodes for Zynia: a WhatsApp Business API trigger (REST hooks) and actions to send text and template messages",
 	"license": "MIT",
 	"homepage": "https://github.com/ZyniaAI/n8n-nodes-zynia#readme",
@@ -13,7 +13,7 @@
 	],
 	"author": {
 		"name": "Zynia",
-		"email": "dev@zynia.io"
+		"email": "zyniatech@gmail.com"
 	},
 	"bugs": {
 		"url": "https://github.com/ZyniaAI/n8n-nodes-zynia/issues"
