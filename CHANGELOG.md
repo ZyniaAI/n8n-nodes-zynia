@@ -2,7 +2,7 @@
 
 ## 0.1.2 (unreleased)
 
-- The API key is only sent over HTTPS: the credential test and the nodes stop when the Base URL does not start with `https://`.
+- The API key is only sent over HTTPS: the credential test and the nodes stop when the Base URL is not an `https://` address, and the HTTP Request node with this credential stops on a URL that is not HTTPS.
 - A phone number ID or WhatsApp Business Account ID given by an expression must have digits only, as one typed by hand already had to.
 - README: the tip about the Brazilian ninth digit is gone. Zynia finds the contact with or without it.
 

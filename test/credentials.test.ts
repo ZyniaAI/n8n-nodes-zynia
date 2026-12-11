@@ -24,6 +24,15 @@ describe('ZyniaApi credential', () => {
 		expect(request.headers).toEqual({});
 	});
 
+	it('does not attach the key to a request that is not HTTPS itself', async () => {
+		// The HTTP Request node, with this credential and a URL typed by the user.
+		const request = { url: 'http://gw.test/v1/contacts/lookup', headers: {} };
+		await expect(
+			cred.authenticate({ apiKey: 'zgw_test', baseUrl: 'https://gw.test' }, request),
+		).rejects.toThrow('The Zynia API key is only sent over HTTPS');
+		expect(request.headers).toEqual({});
+	});
+
 	it('hides the key and defaults the base URL', () => {
 		const key = cred.properties.find((p) => p.name === 'apiKey')!;
 		const base = cred.properties.find((p) => p.name === 'baseUrl')!;

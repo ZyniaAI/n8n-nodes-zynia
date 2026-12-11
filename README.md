@@ -42,7 +42,7 @@ The nodes use the **Zynia API** credential.
 
 The credential test calls `GET /v1/webhooks` on the Base URL (trailing slashes removed). Both access levels can call it, so the test passes for either key.
 
-The API key is only sent over HTTPS. With any other Base URL, the test and the nodes stop with `The Base URL of the Zynia API credential must use HTTPS`, and no request is made.
+The API key is only sent over HTTPS. With a Base URL that is not a plain `https://` address (no username, query or fragment), the test and the nodes stop with `The Base URL of the Zynia API credential must use HTTPS`, and no request is made. The same holds for the HTTP Request node with this credential: a URL that is not HTTPS stops with `The Zynia API key is only sent over HTTPS, and this request uses another protocol`.
 
 ## Zynia Trigger
 
@@ -335,7 +335,7 @@ The nodes cover the common cases. For any other endpoint of the Zynia API (media
 2. Choose **Zynia API** as the credential type, and select your credential.
 3. Use the Base URL of the credential plus the path, for example `https://gateway.zynia.io/v1/contacts/lookup`.
 
-The credential adds the `Authorization: Bearer` header. The full API is described in the [OpenAPI document](https://gateway.zynia.io/v1/openapi.json).
+The credential adds the `Authorization: Bearer` header, and only to HTTPS requests. The full API is described in the [OpenAPI document](https://gateway.zynia.io/v1/openapi.json).
 
 ## Example workflows
 

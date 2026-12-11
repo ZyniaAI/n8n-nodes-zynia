@@ -6,7 +6,13 @@ import type {
 	IHttpRequestOptions,
 	INodeProperties,
 } from 'n8n-workflow';
-import { BASE_URL_HELP, BASE_URL_NOT_HTTPS, gatewayBaseUrl } from '../nodes/Zynia/lib/base-url';
+import {
+	BASE_URL_HELP,
+	BASE_URL_NOT_HTTPS,
+	gatewayBaseUrl,
+	goesOverHttps,
+	REQUEST_NOT_HTTPS,
+} from '../nodes/Zynia/lib/base-url';
 
 export class ZyniaApi implements ICredentialType {
 	name = 'zyniaApi';
@@ -42,8 +48,9 @@ export class ZyniaApi implements ICredentialType {
 	];
 
 	/**
-	 * The key as a bearer token. Every request of the nodes and the credential test pass here,
-	 * so a Base URL that is not HTTPS never gets the key.
+	 * The key as a bearer token. Every request of the nodes, the credential test and the HTTP
+	 * Request node with this credential pass here, so the key is never attached when the Base URL
+	 * or the request itself is not HTTPS.
 	 */
 	async authenticate(
 		credentials: ICredentialDataDecryptedObject,
@@ -51,6 +58,7 @@ export class ZyniaApi implements ICredentialType {
 	): Promise<IHttpRequestOptions> {
 		if (!gatewayBaseUrl(credentials.baseUrl))
 			throw new Error(`${BASE_URL_NOT_HTTPS}. ${BASE_URL_HELP}`);
+		if (!goesOverHttps(requestOptions)) throw new Error(REQUEST_NOT_HTTPS);
 		requestOptions.headers = {
 			...requestOptions.headers,
 			Authorization: `Bearer ${String(credentials.apiKey)}`,
