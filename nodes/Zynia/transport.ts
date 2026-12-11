@@ -6,7 +6,8 @@ import type {
 	ILoadOptionsFunctions,
 	JsonObject,
 } from 'n8n-workflow';
-import { NodeApiError } from 'n8n-workflow';
+import { NodeApiError, NodeOperationError } from 'n8n-workflow';
+import { BASE_URL_HELP, BASE_URL_NOT_HTTPS, gatewayBaseUrl } from './lib/base-url';
 import { describeFailure } from './lib/errors';
 
 type Context = IExecuteFunctions | IHookFunctions | ILoadOptionsFunctions;
@@ -34,7 +35,12 @@ export async function zyniaRequest<T = unknown>(
 	options: ZyniaRequestOptions = {},
 ): Promise<ZyniaResponse<T>> {
 	const credentials = await this.getCredentials('zyniaApi');
-	const baseURL = String(credentials.baseUrl ?? '').replace(/\/+$/, '');
+	const baseURL = gatewayBaseUrl(credentials.baseUrl);
+	if (!baseURL)
+		throw new NodeOperationError(this.getNode(), BASE_URL_NOT_HTTPS, {
+			description: BASE_URL_HELP,
+			itemIndex: options.itemIndex,
+		});
 	const response = (await this.helpers.httpRequestWithAuthentication.call(this, 'zyniaApi', {
 		method,
 		baseURL,
