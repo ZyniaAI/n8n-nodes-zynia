@@ -247,8 +247,6 @@ A blank value counts as missing, and the node stops with `Missing template varia
 
 **Template lookups.** To fill the variables, the node reads the template from Meta through Zynia. Zynia allows 30 of these reads per minute per API key, shared with Template › Get Many and the lists in the editor. The node keeps each template for 5 minutes, so a change to a template can take up to 5 minutes to show. With Components (JSON) set, the node does not read the template.
 
-Zynia finds the contact by the number in **To**, as written. For Brazilian mobile numbers, WhatsApp often keeps the number without the ninth digit (the `wa_id`, also the `from` of an incoming message). Send to that form: with the other one, the contact is not found and the answer is `no_opt_in`.
-
 Output: Meta's answer, as for Send Text.
 
 ### Phone Number › Get Many
