@@ -35,12 +35,14 @@ The nodes use the **Zynia API** credential.
 3. Copy the key. Zynia shows it only once.
 4. In n8n, create a **Zynia API** credential and paste the key.
 
-| Field    | Default                    | Notes                                                      |
-| -------- | -------------------------- | ---------------------------------------------------------- |
-| API Key  | none                       | Required.                                                  |
-| Base URL | `https://gateway.zynia.io` | Change it only to use another Zynia environment. Required. |
+| Field    | Default                    | Notes                                                                                     |
+| -------- | -------------------------- | ----------------------------------------------------------------------------------------- |
+| API Key  | none                       | Required.                                                                                 |
+| Base URL | `https://gateway.zynia.io` | Change it only to use another Zynia environment. Required. It must start with `https://`. |
 
 The credential test calls `GET /v1/webhooks` on the Base URL (trailing slashes removed). Both access levels can call it, so the test passes for either key.
+
+The API key is only sent over HTTPS. With any other Base URL, the test and the nodes stop with `The Base URL of the Zynia API credential must use HTTPS`, and no request is made.
 
 ## Zynia Trigger
 
@@ -317,7 +319,7 @@ When Zynia or Meta refuse a request, the node stops with a short message and, wh
 | WhatsApp error `<code>`: `<message>`                                 | Meta refused the request. The description has Meta's message for the user, when there is one.                                                                                                                                                                         |
 | Zynia API error (HTTP `<status>`, `<code>`)                          | Any other answer. The description has the gateway's message, when there is one.                                                                                                                                                                                       |
 
-Other messages come from the nodes themselves: `Choose at least one event`, `n8n must be reachable at a public HTTPS URL` and the other URL refusals listed under [Limits and requirements](#limits-and-requirements), `The recipient phone number has no digits`, `Components (JSON) must be a JSON array`, `Template <name> (<language>) was not found`, `Template not supported by this node (...)`, `Missing template variables: ...`, `Phone number <id> is not one of this API key's numbers` and `Unsupported operation: ...`.
+Other messages come from the nodes themselves: `Choose at least one event`, `n8n must be reachable at a public HTTPS URL` and the other URL refusals listed under [Limits and requirements](#limits-and-requirements), `The Base URL of the Zynia API credential must use HTTPS`, `Phone Number must be an ID with digits only` and `WhatsApp Business Account must be an ID with digits only` (an ID given by an expression), `The recipient phone number has no digits`, `Components (JSON) must be a JSON array`, `Template <name> (<language>) was not found`, `Template not supported by this node (...)`, `Missing template variables: ...`, `Phone number <id> is not one of this API key's numbers` and `Unsupported operation: ...`.
 
 ### Retry On Fail and Idempotency Key
 
