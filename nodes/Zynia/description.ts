@@ -193,7 +193,21 @@ export const properties: INodeProperties[] = [
 				type: 'list',
 				typeOptions: { searchListMethod: 'searchWabas', searchable: true },
 			},
-			{ displayName: 'By ID', name: 'id', type: 'string', placeholder: '102290129340398' },
+			{
+				displayName: 'By ID',
+				name: 'id',
+				type: 'string',
+				placeholder: '102290129340398',
+				validation: [
+					{
+						type: 'regex',
+						properties: {
+							regex: '^\\d+$',
+							errorMessage: 'Use the WhatsApp Business Account ID (digits only)',
+						},
+					},
+				],
+			},
 		],
 	},
 	{

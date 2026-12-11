@@ -8,12 +8,12 @@ beforeEach(() => clearTemplateCache());
 const PHONES = {
 	data: [
 		{
-			phone_number_id: 'pn1',
-			waba_id: 'w1',
+			phone_number_id: '1001',
+			waba_id: '2001',
 			display_phone_number: '+55 41 9999-0000',
 			verified_name: 'Loja',
 		},
-		{ phone_number_id: 'pn2', waba_id: 'w2', display_phone_number: null, verified_name: null },
+		{ phone_number_id: '1002', waba_id: '2002', display_phone_number: null, verified_name: null },
 	],
 };
 const APPROVED = { name: 'promo', language: 'pt_BR', status: 'APPROVED', category: 'MARKETING' };
@@ -23,8 +23,8 @@ describe('listSearch', () => {
 		const ctx = fakeContext({ answers: [{ statusCode: 200, body: PHONES }] });
 		const all = await node.methods.listSearch.searchPhoneNumbers.call(ctx as never);
 		expect(all.results).toEqual([
-			{ name: '+55 41 9999-0000 (Loja)', value: 'pn1' },
-			{ name: 'pn2', value: 'pn2' },
+			{ name: '+55 41 9999-0000 (Loja)', value: '1001' },
+			{ name: '1002', value: '1002' },
 		]);
 		const ctx2 = fakeContext({ answers: [{ statusCode: 200, body: PHONES }] });
 		expect(
@@ -34,10 +34,10 @@ describe('listSearch', () => {
 
 	it('lists WABAs', async () => {
 		const ctx = fakeContext({
-			answers: [{ statusCode: 200, body: { data: [{ waba_id: 'w1', status: 'active' }] } }],
+			answers: [{ statusCode: 200, body: { data: [{ waba_id: '2001', status: 'active' }] } }],
 		});
 		expect((await node.methods.listSearch.searchWabas.call(ctx as never)).results).toEqual([
-			{ name: 'w1', value: 'w1' },
+			{ name: '2001', value: '2001' },
 		]);
 	});
 });
@@ -45,7 +45,7 @@ describe('listSearch', () => {
 describe('loadOptions.getTemplates', () => {
 	it('lists the approved templates of the number’s WABA, across pages', async () => {
 		const ctx = fakeContext({
-			params: { phoneNumberId: rl('pn1') },
+			params: { phoneNumberId: rl('1001') },
 			answers: [
 				{ statusCode: 200, body: PHONES },
 				{
@@ -63,7 +63,7 @@ describe('loadOptions.getTemplates', () => {
 			{ name: 'promo (en_US, UTILITY)', value: 'promo|en_US' },
 		]);
 		expect(ctx.calls[1]).toMatchObject({
-			url: '/v1/wabas/w1/message_templates',
+			url: '/v1/wabas/2001/message_templates',
 			qs: { status: 'APPROVED', limit: 100, fields: 'name,language,category,status' },
 		});
 		expect(ctx.calls[2]).toMatchObject({ qs: { after: 'c1' } });
@@ -86,7 +86,7 @@ describe('resourceMapping.getTemplateVariables', () => {
 
 	it('gives one required field per variable', async () => {
 		const ctx = fakeContext({
-			params: { phoneNumberId: rl('pn1'), template: 'promo|pt_BR' },
+			params: { phoneNumberId: rl('1001'), template: 'promo|pt_BR' },
 			answers: answers([{ type: 'BODY', text: 'Hi {{1}}', example: { body_text: [['Ana']] } }]),
 		});
 		const out = await node.methods.resourceMapping.getTemplateVariables.call(ctx as never);
@@ -106,7 +106,7 @@ describe('resourceMapping.getTemplateVariables', () => {
 
 	it('explains an unsupported template instead of listing fields', async () => {
 		const ctx = fakeContext({
-			params: { phoneNumberId: rl('pn1'), template: 'promo|pt_BR' },
+			params: { phoneNumberId: rl('1001'), template: 'promo|pt_BR' },
 			answers: answers([{ type: 'HEADER', format: 'LOCATION' }]),
 		});
 		const out = await node.methods.resourceMapping.getTemplateVariables.call(ctx as never);
@@ -116,7 +116,7 @@ describe('resourceMapping.getTemplateVariables', () => {
 
 	it('says when the template has no variables', async () => {
 		const ctx = fakeContext({
-			params: { phoneNumberId: rl('pn1'), template: 'promo|pt_BR' },
+			params: { phoneNumberId: rl('1001'), template: 'promo|pt_BR' },
 			answers: answers([{ type: 'BODY', text: 'Hello' }]),
 		});
 		expect(

@@ -11,7 +11,7 @@ const SENT = {
 	contacts: [{ wa_id: '5511999990000' }],
 	messages: [{ id: 'wamid.X' }],
 };
-const PHONES = { data: [{ phone_number_id: 'pn1', waba_id: 'w1' }] };
+const PHONES = { data: [{ phone_number_id: '1001', waba_id: '2001' }] };
 const TEMPLATE = (components: unknown[], parameter_format = 'POSITIONAL') => ({
 	data: [
 		{
@@ -31,7 +31,7 @@ describe('Message › Send Text', () => {
 			params: {
 				resource: 'message',
 				operation: 'sendText',
-				phoneNumberId: rl('pn1'),
+				phoneNumberId: rl('1001'),
 				to: '+55 11 99999-0000',
 				text: 'Olá',
 				textOptions: { previewUrl: true, idempotencyKey: 'order-1' },
@@ -41,7 +41,7 @@ describe('Message › Send Text', () => {
 		const [out] = await node.execute.call(ctx as never);
 		expect(ctx.calls[0]).toMatchObject({
 			method: 'POST',
-			url: '/v1/phone-numbers/pn1/messages',
+			url: '/v1/phone-numbers/1001/messages',
 			headers: { 'Idempotency-Key': 'order-1' },
 			body: {
 				messaging_product: 'whatsapp',
@@ -60,7 +60,7 @@ describe('Message › Send Text', () => {
 			params: {
 				resource: 'message',
 				operation: 'sendText',
-				phoneNumberId: rl('pn1'),
+				phoneNumberId: rl('1001'),
 				to: '5511',
 				text: 'x',
 			},
@@ -76,7 +76,7 @@ describe('Message › Send Text', () => {
 			params: {
 				resource: 'message',
 				operation: 'sendText',
-				phoneNumberId: rl('pn1'),
+				phoneNumberId: rl('1001'),
 				to: '5511',
 				text: 'x',
 			},
@@ -106,7 +106,7 @@ describe('Message › Send Text', () => {
 			params: {
 				resource: 'message',
 				operation: 'sendText',
-				phoneNumberId: rl('pn1'),
+				phoneNumberId: rl('1001'),
 				to: 'abc',
 				text: 'x',
 			},
@@ -118,12 +118,34 @@ describe('Message › Send Text', () => {
 		expect(ctx.calls).toHaveLength(0);
 	});
 
+	it('refuses a phone number ID that is not digits only and sends nothing', async () => {
+		for (const operation of ['sendText', 'sendTemplate']) {
+			const ctx = fakeContext({
+				params: {
+					resource: 'message',
+					operation,
+					phoneNumberId: rl('../wabas', 'id'),
+					to: '5511',
+					text: 'x',
+					template: 'promo|pt_BR',
+				},
+			});
+			const error = await node.execute.call(ctx as never).catch((e: unknown) => e);
+			expect(error, operation).toBeInstanceOf(NodeOperationError);
+			expect((error as NodeOperationError).message).toBe(
+				'Phone Number must be an ID with digits only',
+			);
+			expect((error as NodeOperationError).context.itemIndex).toBe(0);
+			expect(ctx.calls).toHaveLength(0);
+		}
+	});
+
 	it('accepts a numeric `to`', async () => {
 		const ctx = fakeContext({
 			params: {
 				resource: 'message',
 				operation: 'sendText',
-				phoneNumberId: rl('pn1'),
+				phoneNumberId: rl('1001'),
 				to: 5511999990000,
 				text: 'x',
 			},
@@ -138,7 +160,7 @@ describe('Message › Send Template', () => {
 	const params = (extra: Record<string, unknown> = {}) => ({
 		resource: 'message',
 		operation: 'sendTemplate',
-		phoneNumberId: rl('pn1'),
+		phoneNumberId: rl('1001'),
 		to: '5511999990000',
 		template: 'promo|pt_BR',
 		variables: {
@@ -170,7 +192,7 @@ describe('Message › Send Template', () => {
 		const [out] = await node.execute.call(ctx as never);
 		expect(ctx.calls[2]).toMatchObject({
 			method: 'POST',
-			url: '/v1/phone-numbers/pn1/messages',
+			url: '/v1/phone-numbers/1001/messages',
 			body: {
 				messaging_product: 'whatsapp',
 				recipient_type: 'individual',
@@ -245,7 +267,7 @@ describe('Message › Send Template', () => {
 		const [out] = await node.execute.call(ctx as never);
 		expect(out![0]!.json).toEqual(SENT);
 		expect(ctx.calls.map((c) => `${String(c.method)} ${String(c.url)}`)).toEqual([
-			'POST /v1/phone-numbers/pn1/messages',
+			'POST /v1/phone-numbers/1001/messages',
 		]);
 		expect(ctx.calls[0]!.body).toEqual({
 			messaging_product: 'whatsapp',
@@ -341,9 +363,9 @@ describe('Message › Send Template', () => {
 		expect(out).toHaveLength(2);
 		expect(ctx.calls.map((c) => `${String(c.method)} ${String(c.url)}`)).toEqual([
 			'GET /v1/phone-numbers',
-			'GET /v1/wabas/w1/message_templates',
-			'POST /v1/phone-numbers/pn1/messages',
-			'POST /v1/phone-numbers/pn1/messages',
+			'GET /v1/wabas/2001/message_templates',
+			'POST /v1/phone-numbers/1001/messages',
+			'POST /v1/phone-numbers/1001/messages',
 		]);
 	});
 
@@ -464,7 +486,7 @@ describe('Zynia › error handling in execute', () => {
 	const textParams = {
 		resource: 'message',
 		operation: 'sendText',
-		phoneNumberId: rl('pn1'),
+		phoneNumberId: rl('1001'),
 		to: '5511',
 		text: 'x',
 	};
@@ -502,7 +524,7 @@ describe('Zynia › error handling in execute', () => {
 		const [out] = await node.execute.call(ctx as never);
 		expect(out).toEqual([
 			{
-				json: { error: 'unexpected request POST /v1/phone-numbers/pn1/messages' },
+				json: { error: 'unexpected request POST /v1/phone-numbers/1001/messages' },
 				pairedItem: { item: 0 },
 			},
 		]);
@@ -532,7 +554,7 @@ describe('Zynia › error handling in execute', () => {
 		const error = await node.execute.call(ctx as never).catch((e: unknown) => e);
 		expect(error).toBeInstanceOf(NodeOperationError);
 		expect((error as NodeOperationError).message).toBe(
-			'unexpected request POST /v1/phone-numbers/pn1/messages',
+			'unexpected request POST /v1/phone-numbers/1001/messages',
 		);
 		expect((error as NodeOperationError).context.itemIndex).toBe(0);
 	});

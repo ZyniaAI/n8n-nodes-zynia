@@ -25,4 +25,20 @@ describe('description', () => {
 			expect(key.description).toMatch(/expression/i);
 		}
 	});
+
+	it('checks an ID typed by hand in both resource locators', () => {
+		for (const name of ['phoneNumberId', 'wabaId']) {
+			const locators = properties.filter((p) => p.name === name);
+			expect(locators.length, name).toBeGreaterThan(0);
+			for (const locator of locators) {
+				const byId = locator.modes?.find((m) => m.name === 'id');
+				expect(byId?.validation, name).toEqual([
+					{
+						type: 'regex',
+						properties: { regex: '^\\d+$', errorMessage: expect.stringMatching(/digits only/) },
+					},
+				]);
+			}
+		}
+	});
 });
