@@ -35,12 +35,14 @@ The nodes use the **Zynia API** credential.
 3. Copy the key. Zynia shows it only once.
 4. In n8n, create a **Zynia API** credential and paste the key.
 
-| Field    | Default                    | Notes                                                      |
-| -------- | -------------------------- | ---------------------------------------------------------- |
-| API Key  | none                       | Required.                                                  |
-| Base URL | `https://gateway.zynia.io` | Change it only to use another Zynia environment. Required. |
+| Field    | Default                    | Notes                                                                                     |
+| -------- | -------------------------- | ----------------------------------------------------------------------------------------- |
+| API Key  | none                       | Required.                                                                                 |
+| Base URL | `https://gateway.zynia.io` | Change it only to use another Zynia environment. Required. It must start with `https://`. |
 
 The credential test calls `GET /v1/webhooks` on the Base URL (trailing slashes removed). Both access levels can call it, so the test passes for either key.
+
+The API key is only sent over HTTPS. With a Base URL that is not a plain `https://` address (no username, query or fragment), the test and the nodes stop with `The Base URL of the Zynia API credential must use HTTPS`, and no request is made. The same holds for the HTTP Request node with this credential: a URL that is not HTTPS stops with `The Zynia API key is only sent over HTTPS, and this request uses another protocol`.
 
 ## Zynia Trigger
 
@@ -247,8 +249,6 @@ A blank value counts as missing, and the node stops with `Missing template varia
 
 **Template lookups.** To fill the variables, the node reads the template from Meta through Zynia. Zynia allows 30 of these reads per minute per API key, shared with Template › Get Many and the lists in the editor. The node keeps each template for 5 minutes, so a change to a template can take up to 5 minutes to show. With Components (JSON) set, the node does not read the template.
 
-Zynia finds the contact by the number in **To**, as written. For Brazilian mobile numbers, WhatsApp often keeps the number without the ninth digit (the `wa_id`, also the `from` of an incoming message). Send to that form: with the other one, the contact is not found and the answer is `no_opt_in`.
-
 Output: Meta's answer, as for Send Text.
 
 ### Phone Number › Get Many
@@ -319,7 +319,7 @@ When Zynia or Meta refuse a request, the node stops with a short message and, wh
 | WhatsApp error `<code>`: `<message>`                                 | Meta refused the request. The description has Meta's message for the user, when there is one.                                                                                                                                                                         |
 | Zynia API error (HTTP `<status>`, `<code>`)                          | Any other answer. The description has the gateway's message, when there is one.                                                                                                                                                                                       |
 
-Other messages come from the nodes themselves: `Choose at least one event`, `n8n must be reachable at a public HTTPS URL` and the other URL refusals listed under [Limits and requirements](#limits-and-requirements), `The recipient phone number has no digits`, `Components (JSON) must be a JSON array`, `Template <name> (<language>) was not found`, `Template not supported by this node (...)`, `Missing template variables: ...`, `Phone number <id> is not one of this API key's numbers` and `Unsupported operation: ...`.
+Other messages come from the nodes themselves: `Choose at least one event`, `n8n must be reachable at a public HTTPS URL` and the other URL refusals listed under [Limits and requirements](#limits-and-requirements), `The Base URL of the Zynia API credential must use HTTPS`, `Phone Number must be an ID with digits only` and `WhatsApp Business Account must be an ID with digits only` (an ID given by an expression), `The recipient phone number has no digits`, `Components (JSON) must be a JSON array`, `Template <name> (<language>) was not found`, `Template not supported by this node (...)`, `Missing template variables: ...`, `Phone number <id> is not one of this API key's numbers` and `Unsupported operation: ...`.
 
 ### Retry On Fail and Idempotency Key
 
@@ -335,7 +335,7 @@ The nodes cover the common cases. For any other endpoint of the Zynia API (media
 2. Choose **Zynia API** as the credential type, and select your credential.
 3. Use the Base URL of the credential plus the path, for example `https://gateway.zynia.io/v1/contacts/lookup`.
 
-The credential adds the `Authorization: Bearer` header. The full API is described in the [OpenAPI document](https://gateway.zynia.io/v1/openapi.json).
+The credential adds the `Authorization: Bearer` header, and only to HTTPS requests. The full API is described in the [OpenAPI document](https://gateway.zynia.io/v1/openapi.json).
 
 ## Example workflows
 

@@ -1,4 +1,4 @@
-import { NodeApiError } from 'n8n-workflow';
+import { NodeApiError, NodeOperationError } from 'n8n-workflow';
 import { describe, expect, it } from 'vitest';
 import { zyniaRequest } from '../nodes/Zynia/transport';
 import { fakeContext } from './helpers/context';
@@ -23,6 +23,18 @@ describe('zyniaRequest', () => {
 			returnFullResponse: true,
 			ignoreHttpStatusErrors: true,
 		});
+	});
+
+	it('makes no request when the Base URL is not HTTPS', async () => {
+		const ctx = fakeContext({ credentials: { apiKey: 'zgw_test', baseUrl: 'http://gw.test' } });
+		const error = await zyniaRequest
+			.call(ctx as never, 'GET', '/phone-numbers', { itemIndex: 3 })
+			.catch((e) => e);
+		expect(error).toBeInstanceOf(NodeOperationError);
+		expect(error.message).toBe('The Base URL of the Zynia API credential must use HTTPS');
+		expect(error.description).toContain('https://gateway.zynia.io');
+		expect(error.context.itemIndex).toBe(3);
+		expect(ctx.calls).toHaveLength(0);
 	});
 
 	it('returns an allowed error status instead of throwing', async () => {

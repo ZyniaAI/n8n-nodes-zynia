@@ -74,7 +74,7 @@ export class Zynia implements INodeType {
 				if (resource === 'phoneNumber' && operation === 'getAll') {
 					results = await listPhoneNumbers.call(this, i);
 				} else if (resource === 'template' && operation === 'getAll') {
-					const wabaId = this.getNodeParameter('wabaId', i, '', { extractValue: true }) as string;
+					const wabaId = numericId.call(this, 'wabaId', 'WhatsApp Business Account', i);
 					const returnAll = this.getNodeParameter('returnAll', i, false) as boolean;
 					const limit = returnAll ? Infinity : (this.getNodeParameter('limit', i, 50) as number);
 					const filters = this.getNodeParameter('filters', i, {}) as {
@@ -121,6 +121,24 @@ function errorJson(error: unknown): IDataObject {
 	if (e.httpCode !== undefined && e.httpCode !== null && e.httpCode !== '')
 		json.httpCode = String(e.httpCode);
 	return json;
+}
+
+/**
+ * The ID of a resource locator. The editor checks an ID typed by hand, but not one that an
+ * expression gives, and the ID goes into the path of the request.
+ */
+function numericId(
+	this: IExecuteFunctions,
+	name: 'phoneNumberId' | 'wabaId',
+	label: string,
+	i: number,
+): string {
+	const id = String(this.getNodeParameter(name, i, '', { extractValue: true }) ?? '').trim();
+	if (!/^\d+$/.test(id))
+		throw new NodeOperationError(this.getNode(), `${label} must be an ID with digits only`, {
+			itemIndex: i,
+		});
+	return id;
 }
 
 /** The recipient as digits only (a number typed with +, spaces or dashes, or an expression that gave a number). */
@@ -185,9 +203,7 @@ async function send(
 }
 
 async function sendText(this: IExecuteFunctions, i: number): Promise<IDataObject> {
-	const phoneNumberId = this.getNodeParameter('phoneNumberId', i, '', {
-		extractValue: true,
-	}) as string;
+	const phoneNumberId = numericId.call(this, 'phoneNumberId', 'Phone Number', i);
 	const options = this.getNodeParameter('textOptions', i, {}) as {
 		previewUrl?: boolean;
 		idempotencyKey?: string;
@@ -206,9 +222,7 @@ async function sendText(this: IExecuteFunctions, i: number): Promise<IDataObject
 
 async function sendTemplate(this: IExecuteFunctions, i: number, memo: Memo): Promise<IDataObject> {
 	const node = this.getNode();
-	const phoneNumberId = this.getNodeParameter('phoneNumberId', i, '', {
-		extractValue: true,
-	}) as string;
+	const phoneNumberId = numericId.call(this, 'phoneNumberId', 'Phone Number', i);
 	const to = recipient.call(this, i);
 	const { name, language } = parseTemplateValue(this.getNodeParameter('template', i) as string);
 	const options = this.getNodeParameter('templateOptions', i, {}) as {

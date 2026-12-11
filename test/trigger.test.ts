@@ -300,6 +300,18 @@ describe('delete', () => {
 			expect(ctx.staticData).toEqual({});
 		}
 	});
+
+	it('keeps the subscription id when the Base URL is not HTTPS, so a fixed credential can remove it', async () => {
+		const ctx = fakeContext({
+			staticData: { webhookId: 'wh_1', webhookSecret: 's' },
+			credentials: { apiKey: 'zgw_test', baseUrl: 'http://gw.test' },
+		});
+		await expect(hooks.delete.call(ctx as never)).rejects.toThrow(
+			'The Base URL of the Zynia API credential must use HTTPS',
+		);
+		expect(ctx.calls).toHaveLength(0);
+		expect(ctx.staticData).toEqual({ webhookId: 'wh_1', webhookSecret: 's' });
+	});
 });
 
 describe('webhook', () => {

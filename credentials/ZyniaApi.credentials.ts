@@ -1,10 +1,18 @@
 import type {
-	IAuthenticateGeneric,
+	ICredentialDataDecryptedObject,
 	ICredentialTestRequest,
 	ICredentialType,
 	Icon,
+	IHttpRequestOptions,
 	INodeProperties,
 } from 'n8n-workflow';
+import {
+	BASE_URL_HELP,
+	BASE_URL_NOT_HTTPS,
+	gatewayBaseUrl,
+	goesOverHttps,
+	REQUEST_NOT_HTTPS,
+} from '../nodes/Zynia/lib/base-url';
 
 export class ZyniaApi implements ICredentialType {
 	name = 'zyniaApi';
@@ -35,18 +43,32 @@ export class ZyniaApi implements ICredentialType {
 			type: 'string',
 			default: 'https://gateway.zynia.io',
 			required: true,
-			description: 'Change only to use another Zynia environment',
+			description: 'Change only to use another Zynia environment. It must start with https://.',
 		},
 	];
 
-	authenticate: IAuthenticateGeneric = {
-		type: 'generic',
-		properties: { headers: { Authorization: '=Bearer {{$credentials.apiKey}}' } },
-	};
+	/**
+	 * The key as a bearer token. Every request of the nodes, the credential test and the HTTP
+	 * Request node with this credential pass here, so the key is never attached when the Base URL
+	 * or the request itself is not HTTPS.
+	 */
+	async authenticate(
+		credentials: ICredentialDataDecryptedObject,
+		requestOptions: IHttpRequestOptions,
+	): Promise<IHttpRequestOptions> {
+		if (!gatewayBaseUrl(credentials.baseUrl))
+			throw new Error(`${BASE_URL_NOT_HTTPS}. ${BASE_URL_HELP}`);
+		if (!goesOverHttps(requestOptions)) throw new Error(REQUEST_NOT_HTTPS);
+		requestOptions.headers = {
+			...requestOptions.headers,
+			Authorization: `Bearer ${String(credentials.apiKey)}`,
+		};
+		return requestOptions;
+	}
 
 	test: ICredentialTestRequest = {
 		request: {
-			baseURL: '={{$credentials.baseUrl.replace(/\\/+$/, "")}}',
+			baseURL: '={{$credentials.baseUrl.trim().replace(/\\/+$/, "")}}',
 			url: '/v1/webhooks',
 			method: 'GET',
 		},

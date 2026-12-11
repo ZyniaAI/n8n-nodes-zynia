@@ -4,12 +4,33 @@ import { ZyniaApi } from '../credentials/ZyniaApi.credentials';
 describe('ZyniaApi credential', () => {
 	const cred = new ZyniaApi();
 
-	it('sends the key as a bearer token', () => {
+	it('sends the key as a bearer token, keeping the other headers', async () => {
 		expect(cred.name).toBe('zyniaApi');
-		expect(cred.authenticate).toEqual({
-			type: 'generic',
-			properties: { headers: { Authorization: '=Bearer {{$credentials.apiKey}}' } },
+		const request = await cred.authenticate(
+			{ apiKey: 'zgw_test', baseUrl: 'https://gw.test/' },
+			{ url: '/v1/webhooks', headers: { 'Idempotency-Key': 'k' } },
+		);
+		expect(request).toEqual({
+			url: '/v1/webhooks',
+			headers: { 'Idempotency-Key': 'k', Authorization: 'Bearer zgw_test' },
 		});
+	});
+
+	it('does not attach the key when the Base URL is not HTTPS', async () => {
+		const request = { url: '/v1/webhooks', headers: {} };
+		await expect(
+			cred.authenticate({ apiKey: 'zgw_test', baseUrl: 'http://gw.test' }, request),
+		).rejects.toThrow('The Base URL of the Zynia API credential must use HTTPS');
+		expect(request.headers).toEqual({});
+	});
+
+	it('does not attach the key to a request that is not HTTPS itself', async () => {
+		// The HTTP Request node, with this credential and a URL typed by the user.
+		const request = { url: 'http://gw.test/v1/contacts/lookup', headers: {} };
+		await expect(
+			cred.authenticate({ apiKey: 'zgw_test', baseUrl: 'https://gw.test' }, request),
+		).rejects.toThrow('The Zynia API key is only sent over HTTPS');
+		expect(request.headers).toEqual({});
 	});
 
 	it('hides the key and defaults the base URL', () => {
